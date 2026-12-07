@@ -567,19 +567,19 @@ extern "C" {
 #define EVENT_ID_POWER_SUPPLY_BROWN_OUT_STANDARD 0x010000000000FFF0
 
     /** @brief Identification button combination pressed on node */
-#define EVENT_ID_IDENT_BUTTON_COMBO_PRESSED 0x010000000000FF00
+#define EVENT_ID_IDENT_BUTTON_COMBO_PRESSED 0x010000000000FE00
 
     /** @brief Link layer error code 1 detected */
-#define EVENT_ID_LINK_ERROR_CODE_1 0x010000000000FF01
+#define EVENT_ID_LINK_ERROR_CODE_1 0x010000000000FD01
 
     /** @brief Link layer error code 2 detected */
-#define EVENT_ID_LINK_ERROR_CODE_2 0x010000000000FF02
+#define EVENT_ID_LINK_ERROR_CODE_2 0x010000000000FD02
 
     /** @brief Link layer error code 3 detected */
-#define EVENT_ID_LINK_ERROR_CODE_3 0x010000000000FF03
+#define EVENT_ID_LINK_ERROR_CODE_3 0x010000000000FD03
 
     /** @brief Link layer error code 4 detected */
-#define EVENT_ID_LINK_ERROR_CODE_4 0x010000000000FF04
+#define EVENT_ID_LINK_ERROR_CODE_4 0x010000000000FD04
 
     /** @} */ // end of well_known_events_auto
 
@@ -637,21 +637,67 @@ extern "C" {
     /** @brief Mask for upper 4 bytes of train search event ID */
 #define TRAIN_SEARCH_MASK              0xFFFFFFFF00000000ULL
 
-    /** @brief Train search flags byte — allocate new node if no match */
+    /** @brief Train search flags byte — allocate new node if no match (bit 7) */
 #define TRAIN_SEARCH_FLAG_ALLOCATE     0x80
-    /** @brief Train search flags byte — exact match only */
+    /** @brief Train search flags byte — exact match only (bit 6) */
 #define TRAIN_SEARCH_FLAG_EXACT        0x40
-    /** @brief Train search flags byte — match address only (not name) */
+    /** @brief Train search flags byte — match address only (bit 5) */
 #define TRAIN_SEARCH_FLAG_ADDRESS_ONLY 0x20
-    /** @brief Train search flags byte — DCC protocol */
-#define TRAIN_SEARCH_FLAG_DCC          0x08
-    /** @brief Train search flags byte — force long (14-bit) DCC address */
+
+    /** @brief Track protocol selector — bits 4-0 of flag byte rr */
+#define TRAIN_SEARCH_PROTOCOL_MASK         0x1F
+    /** @brief Track protocol family selector — bits 4-3 of flag byte rr */
+#define TRAIN_SEARCH_PROTOCOL_FAMILY_MASK  0x18
+
+    /** @brief Protocol family: Native OpenLCB / MFX / Marklin-Motorola (bits 4-3 = 0b00) */
+#define TRAIN_SEARCH_PROTOCOL_FAMILY_NATIVE    0x00
+    /** @brief Protocol family: DCC (bits 4-3 = 0b01) */
+#define TRAIN_SEARCH_PROTOCOL_FAMILY_DCC       0x08
+
+    /** @brief Protocol: any / default track protocol */
+#define TRAIN_SEARCH_PROTOCOL_ANY              0x00
+    /** @brief Protocol: native OpenLCB Train Node */
+#define TRAIN_SEARCH_PROTOCOL_OPENLCB_NATIVE   0x01
+    /** @brief Protocol: MFX / M4 track protocol */
+#define TRAIN_SEARCH_PROTOCOL_MFX              0x02
+    /** @brief Protocol: Marklin-Motorola, any / default version */
+#define TRAIN_SEARCH_PROTOCOL_MM_ANY           0x04
+    /** @brief Protocol: MM Protocol version I (14 speed steps + F0) */
+#define TRAIN_SEARCH_PROTOCOL_MM_V1            0x05
+    /** @brief Protocol: MM Protocol version II (directional + F0-F4) */
+#define TRAIN_SEARCH_PROTOCOL_MM_V2            0x06
+    /** @brief Protocol: MM Protocol version II with following address for F5-F8 */
+#define TRAIN_SEARCH_PROTOCOL_MM_V2_EXTENDED   0x07
+
+    /** @brief Train search flags byte — force long (14-bit) DCC address (bit 2, DCC family only) */
 #define TRAIN_SEARCH_FLAG_LONG_ADDR    0x04
-    /** @brief Train search flags byte — speed step mode mask (bits 1-0) */
+    /** @brief Train search flags byte — speed step mode mask (bits 1-0, DCC family only) */
 #define TRAIN_SEARCH_SPEED_STEP_MASK   0x03
+
+    /** @brief DCC speed steps: any / default */
+#define TRAIN_SEARCH_DCC_SPEED_STEPS_DEFAULT   0x00
+    /** @brief DCC speed steps: 14 */
+#define TRAIN_SEARCH_DCC_SPEED_STEPS_14        0x01
+    /** @brief DCC speed steps: 28 */
+#define TRAIN_SEARCH_DCC_SPEED_STEPS_28        0x02
+    /** @brief DCC speed steps: 128 */
+#define TRAIN_SEARCH_DCC_SPEED_STEPS_128       0x03
+
+    /** @brief Search query nibble — empty / unused position / separator (Table 2) */
+#define TRAIN_SEARCH_NIBBLE_EMPTY              0x0F
 
     /** @brief Maximum DCC short (7-bit) address; addresses >= this are long */
 #define TRAIN_MAX_DCC_SHORT_ADDRESS          128
+
+    /** @brief Pending-allocate queue depth for deferred on_search_no_match_with_allocate dispatch. */
+#define TRAIN_SEARCH_PENDING_ALLOCATE_COUNT  10
+
+    /** @brief 100ms ticks to wait after an ALLOCATE search before firing on_search_no_match_with_allocate.
+     *
+     * @details TrainSearchS §6.2 requires at least 200ms.  3 ticks guarantees
+     * >=200ms of real delay regardless of tick alignment (worst-case first
+     * tick fires immediately after enqueue). */
+#define TRAIN_SEARCH_ALLOCATE_TIMEOUT_TICKS  3
 
     /** @} */ // end of well_known_events_local
     /** @} */ // end of well_known_events
@@ -668,8 +714,8 @@ extern "C" {
     /** @brief Permanent error base code */
 #define ERROR_PERMANENT 0x1000
 
-    /** @brief Permanent: Streams not supported by this node */
-#define ERROR_PERMANENT_STREAMS_NOT_SUPPORTED 0x1010
+    /** @brief Permanent: Streams not supported by this node (StreamTransportS Initiate Reply reject code; 0x101x is reserved in MessageNetworkS) */
+#define ERROR_PERMANENT_STREAMS_NOT_SUPPORTED 0x1040
 
     /** @brief Permanent: Unknown or unsupported address space (0x1080 | 0x0001) */
 #define ERROR_PERMANENT_CONFIG_MEM_ADDRESS_SPACE_UNKNOWN 0x1081
@@ -1024,6 +1070,9 @@ extern "C" {
     /** @brief Train Function Configuration Memory space */
 #define CONFIG_MEM_SPACE_TRAIN_FUNCTION_CONFIGURATION_MEMORY 0xF9
 
+    /** @brief DCC CV space - one DCC configuration variable per byte, address = CV number - 1 */
+#define CONFIG_MEM_SPACE_DCC_CV 0xF8
+
     /** @brief Firmware upgrade space */
 #define CONFIG_MEM_SPACE_FIRMWARE 0xEF
 
@@ -1177,14 +1226,14 @@ extern "C" {
 
 /**
  * @defgroup node_enum_keys Node Enumeration Key Management
- * @brief User keys (0-3) and internal keys (4-6) for independent node enumeration.
+ * @brief User keys (0-3) and internal keys (4-9) for independent node enumeration.
  * @{
  */
 
-    /** @brief Maximum number of enumeration keys available for user/application */
+    /** @brief Maximum number of internal system enumeration keys */
 #define MAX_INTERNAL_ENUM_KEYS_VALUES 6
 
-    /** @brief Maximum number of internal system enumeration keys */
+    /** @brief Maximum number of enumeration keys available for user/application */
 #define MAX_USER_ENUM_KEYS_VALUES 4
 
     /** @brief User enumeration key 1 */
@@ -1210,6 +1259,9 @@ extern "C" {
 
     /** @brief Enumeration key used by CAN state machine */
 #define CAN_STATEMACHINE_NODE_ENUMRATOR_KEY (MAX_USER_ENUM_KEYS_VALUES + 2)
+
+    /** @brief Enumeration key used by the TCP state machine (same slot as CAN; only one transport can be compiled in) */
+#define TCP_STATEMACHINE_NODE_ENUMERATOR_KEY CAN_STATEMACHINE_NODE_ENUMRATOR_KEY
 
     /** @brief Enumeration key used by datagram timeout scanner */
 #define DATAGRAM_TIMEOUT_ENUM_KEY (MAX_USER_ENUM_KEYS_VALUES + 3)
@@ -1286,6 +1338,36 @@ extern "C" {
 #define BROADCAST_TIME_SET_COMMAND_OFFSET          0x8000
 
     /** @} */ // end of broadcast_time_events
+
+/**
+ * @defgroup broadcast_time_report_pending Broadcast Time Report Requests
+ * @brief Flags for OpenLcbApplicationBroadcastTime_request_report().  Each flag
+ * queues one report with the clock's value at the time of the request, in the
+ * order Date Rollover, Time, Year, Date, Rate; the producer node sends the
+ * queue in order on the 100ms tick and keeps each report until the transport
+ * accepts it.
+ * @{
+ */
+
+    /** @brief Report Time pending */
+#define BROADCAST_TIME_REPORT_PENDING_TIME 0x01
+
+    /** @brief Date Rollover pending */
+#define BROADCAST_TIME_REPORT_PENDING_DATE_ROLLOVER 0x02
+
+    /** @brief Report Year pending */
+#define BROADCAST_TIME_REPORT_PENDING_YEAR 0x04
+
+    /** @brief Report Date pending */
+#define BROADCAST_TIME_REPORT_PENDING_DATE 0x08
+
+    /** @brief Report Rate pending */
+#define BROADCAST_TIME_REPORT_PENDING_RATE 0x10
+
+    /** @brief 100ms ticks between a Date Rollover and its Report Year / Report Date (3 real seconds, BroadcastTimeS 6.2). */
+#define BROADCAST_TIME_ROLLOVER_REPORT_DELAY_TICKS 30
+
+    /** @} */ // end of broadcast_time_report_pending
 
 /**
  * @defgroup train_protocol Train Control Protocol Defines

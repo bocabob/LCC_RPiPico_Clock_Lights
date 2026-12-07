@@ -32,7 +32,7 @@
  * to bring up the entire stack.
  *
  * @author Jim Kueneman
- * @date 04 Apr 2026
+ * @date 28 Apr 2026
  */
 
 // This is a guard condition so that contents of this file are not included
@@ -89,6 +89,14 @@
 #error "OPENLCB_COMPILE_DCC_DETECTOR requires OPENLCB_COMPILE_EVENTS"
 #endif
 
+#if defined(OPENLCB_COMPILE_DCC_CV) && !defined(OPENLCB_COMPILE_MEMORY_CONFIGURATION)
+#error "OPENLCB_COMPILE_DCC_CV requires OPENLCB_COMPILE_MEMORY_CONFIGURATION"
+#endif
+
+// Transport selection validation has moved to openlcb_types.h so that every
+// header (including can_config.h / tcp_types.h) sees the resolved flag before
+// checking its own #ifdef guard.
+
 // =============================================================================
 // No-features warning
 // =============================================================================
@@ -112,6 +120,14 @@
 // =============================================================================
 
 #ifdef OPENLCB_COMPILE_VERBOSE
+
+#ifdef OPENLCB_COMPILE_CAN
+#pragma message "OpenLcbCLib: TRANSPORT = CAN"
+#endif
+
+#ifdef OPENLCB_COMPILE_TCP
+#pragma message "OpenLcbCLib: TRANSPORT = TCP/IP"
+#endif
 
 #ifdef OPENLCB_COMPILE_EVENTS
 #pragma message "OpenLcbCLib: EVENTS = ON"
@@ -167,6 +183,12 @@
 #pragma message "OpenLcbCLib: DCC_DETECTOR = OFF"
 #endif
 
+#ifdef OPENLCB_COMPILE_DCC_CV
+#pragma message "OpenLcbCLib: DCC_CV = ON"
+#else
+#pragma message "OpenLcbCLib: DCC_CV = OFF"
+#endif
+
 #endif /* OPENLCB_COMPILE_VERBOSE */
 
 #ifdef OPENLCB_COMPILE_STREAM
@@ -181,6 +203,10 @@
 #ifdef OPENLCB_COMPILE_DCC_DETECTOR
 #include "openlcb_application_dcc_detector.h"
 #endif /* OPENLCB_COMPILE_DCC_DETECTOR */
+
+#ifdef OPENLCB_COMPILE_DCC_CV
+#include "openlcb_application_dcc_cv.h"
+#endif /* OPENLCB_COMPILE_DCC_CV */
 
     /**
      * @brief User configuration for OpenLcbCLib.
@@ -261,28 +287,84 @@ typedef struct {
     void (*factory_reset)(openlcb_statemachine_info_t *statemachine_info, config_mem_operations_request_info_t *config_mem_operations_request_info);
 
         /**
-         * @brief Return delayed reply time flag for config memory reads. Optional.
+         * @brief Update Complete -- configuration tool has finished writing; node should re-load and apply config. Optional (NULL = NACK with not-implemented).
          *
-         * @details Return 0 for no delay, or (0x80 | N) for 2^N second reply pending.
+         * @param statemachine_info @ref openlcb_statemachine_info_t context
+         * @param config_mem_operations_request_info @ref config_mem_operations_request_info_t context
+         */
+    void (*update_complete)(openlcb_statemachine_info_t *statemachine_info, config_mem_operations_request_info_t *config_mem_operations_request_info);
+
+        /**
+         * @brief Return the expected reply time for config memory reads. Optional.
+         *
+         * @details Return the number of seconds until the Read Reply will be sent, or 0 for
+         * no estimate. The library rounds the value up to the next power of two and encodes
+         * the exponent in the Reply Pending byte of the Datagram Received OK message; do not
+         * return the encoded byte or the exponent yourself. Requesters such as JMRI use this
+         * to decide how long to wait before re-sending, so a slow read should return at
+         * least 4.
          *
          * @param statemachine_info @ref openlcb_statemachine_info_t context
          * @param config_mem_read_request_info @ref config_mem_read_request_info_t context
          *
-         * @return Delay flag byte
+         * @return Expected reply time in seconds, or 0 for no estimate
          */
     uint16_t (*config_mem_read_delayed_reply_time)(openlcb_statemachine_info_t *statemachine_info, config_mem_read_request_info_t *config_mem_read_request_info);
 
         /**
-         * @brief Return delayed reply time flag for config memory writes. Optional.
+         * @brief Return the expected reply time for config memory writes. Optional.
+         *
+         * @details Return the number of seconds until the Write Reply will be sent, or 0 for
+         * no estimate. The library rounds the value up to the next power of two and encodes
+         * the exponent in the Reply Pending byte of the Datagram Received OK message; do not
+         * return the encoded byte or the exponent yourself.
          *
          * @param statemachine_info @ref openlcb_statemachine_info_t context
          * @param config_mem_write_request_info @ref config_mem_write_request_info_t context
          *
-         * @return Delay flag byte
+         * @return Expected reply time in seconds, or 0 for no estimate
          */
     uint16_t (*config_mem_write_delayed_reply_time)(openlcb_statemachine_info_t *statemachine_info, config_mem_write_request_info_t *config_mem_write_request_info);
 
+        /**
+         * @brief A Memory Configuration reply arrived for a request this node sent. Optional.
+         *
+         * @details Called for every reply datagram to this node's own requests: read,
+         * write, read/write stream, write under mask, options, address space info,
+         * lock and unique ID, OK or fail.  The library has already answered Datagram
+         * Received OK.  The reply payload starts with the command byte
+         * (CONFIG_MEM_CONFIGURATION, 0x20) followed by the reply code.  NULL = replies
+         * are acknowledged and dropped.
+         *
+         * @param openlcb_node The @ref openlcb_node_t that sent the request
+         * @param reply The reply datagram (@ref openlcb_msg_t); valid only during the call
+         */
+    void (*on_config_mem_reply)(openlcb_node_t *openlcb_node, openlcb_msg_t *reply);
+
 #endif /* OPENLCB_COMPILE_MEMORY_CONFIGURATION */
+
+#ifdef OPENLCB_COMPILE_DCC_CV
+
+    // =========================================================================
+    // DCC CV space 0xF8 (requires MEMORY_CONFIGURATION)
+    // =========================================================================
+
+        /**
+         * @brief Read one DCC CV.  Optional (NULL = reads of space 0xF8 are rejected).
+         *
+         * @details May answer immediately or defer; see @ref dcc_cv_read_func_t and
+         * openlcb_application_dcc_cv.h.
+         */
+    dcc_cv_read_func_t dcc_cv_read;
+
+        /**
+         * @brief Write one DCC CV.  Optional (NULL = writes of space 0xF8 are rejected).
+         *
+         * @details See @ref dcc_cv_write_func_t.
+         */
+    dcc_cv_write_func_t dcc_cv_write;
+
+#endif /* OPENLCB_COMPILE_DCC_CV */
 
 #ifdef OPENLCB_COMPILE_FIRMWARE
 
@@ -315,6 +397,11 @@ typedef struct {
          * @details Call write_result when the write is complete to signal success
          * or failure.  The library loads the correct Write Reply datagram.
          *
+         * @warning Call write_result before this callback returns.  The
+         * statemachine_info and config_mem_write_request_info pointers are only
+         * valid during the call (the request info lives on the library's stack),
+         * so do not keep them to complete the write later.
+         *
          * @param statemachine_info @ref openlcb_statemachine_info_t context
          * @param config_mem_write_request_info @ref config_mem_write_request_info_t context
          * @param write_result Completion callback — call with true (OK) or false (fail)
@@ -336,6 +423,28 @@ typedef struct {
          *  Notifies the application that a remote node terminated with an error.
          *  @see MessageNetworkS Section 3.5.2. */
     void (*on_terminate_due_to_error)(openlcb_node_t *openlcb_node, node_id_t source_node_id, uint16_t error_code, uint16_t rejected_mti);
+
+        /** @brief Verified Node ID reply received from a remote node. Optional.
+         *
+         *  @details Fires when this device receives a Verified Node ID reply
+         *  identifying a remote node — typically in response to an addressed or
+         *  global Verify Node ID this device sent.  The @ref source_info_t
+         *  parameter carries the resolved 48-bit NodeID and the 12-bit CAN alias
+         *  of the replier.  The pointer is only valid for the duration of the
+         *  callback.  Self matches are consumed by the duplicate-NodeID detection
+         *  path and do NOT fire this callback. */
+    void (*on_verified_node_id)(openlcb_node_t *openlcb_node, source_info_t *source);
+
+        /** @brief Simple Node Information reply received from a remote node. Optional.
+         *
+         *  @details Fires when this device receives an MTI_SIMPLE_NODE_INFO_REPLY
+         *  in response to a Simple Node Information request it sent.  The
+         *  @ref source_info_t parameter identifies the replier (48-bit NodeID
+         *  and 12-bit CAN alias).  The @ref openlcb_msg_t pointer is the raw
+         *  reply — use the ProtocolSnip_extract_* helpers to read individual
+         *  fields (manufacturer name, user name, etc.).  Both pointers are
+         *  only valid for the duration of the callback. */
+    void (*on_snip_reply)(source_info_t *source, openlcb_msg_t *incoming_msg);
 
         /** @brief 100ms periodic timer callback. Optional. */
     void (*on_100ms_timer)(void);
@@ -514,10 +623,25 @@ typedef struct {
     // =========================================================================
 
         /** @brief A train search matched this node. Optional. */
-    void (*on_train_search_matched)(openlcb_node_t *openlcb_node, uint16_t search_address, uint8_t flags);
+    void (*on_train_search_matched)(openlcb_node_t *openlcb_node, event_id_t search_event_id);
 
-        /** @brief No train node matched the search. Return a newly created train node, or NULL to decline. Optional. */
-    openlcb_node_t* (*on_train_search_no_match)(uint16_t search_address, uint8_t flags);
+        /** @brief No train node matched the search after the 200ms quiet window.
+         *
+         * @details Fires only for ALLOCATE searches after TRAIN_SEARCH_ALLOCATE_TIMEOUT_TICKS
+         * 100ms ticks with no Producer Identified reply on the network. Return a newly
+         * created train node (the CS must then call OpenLcbApplicationTrain_send_search_match
+         * to emit the Producer Identified reply), or NULL to decline. Optional. */
+    openlcb_node_t* (*on_train_search_no_match_with_allocate)(event_id_t search_event_id);
+
+        /** @brief A remote node replied to a train-search this device sent. Optional.
+         *
+         * @details Throttle-side hook.  Fires when any Producer Identified
+         * (Set/Clear/Unknown) message is received that carries a train-search
+         * event ID we previously sent.  `source` identifies the replying
+         * train (48-bit Node ID + CAN alias) — required for the throttle to
+         * address subsequent Train Control messages to that train.  The
+         * pointer is only valid for the duration of the callback. */
+    void (*on_train_search_reply)(source_info_t *source, event_id_t search_event_id);
 
 #endif /* OPENLCB_COMPILE_TRAIN && OPENLCB_COMPILE_TRAIN_SEARCH */
 

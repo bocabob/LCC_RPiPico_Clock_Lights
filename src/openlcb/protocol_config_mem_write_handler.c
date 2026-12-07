@@ -145,11 +145,16 @@ static uint16_t _is_valid_write_parameters(config_mem_write_request_info_t *conf
     /** @brief Clamp byte count so the write does not exceed highest_address. */
 static void _check_for_write_overrun(openlcb_statemachine_info_t *statemachine_info, config_mem_write_request_info_t *config_mem_write_request_info) {
 
-    // Don't read past the end of the space
+    // Don't write past the end of the space. highest_address is inclusive, so a
+    // transfer may cover bytes_after_first more bytes beyond its first one. The
+    // caller has already rejected address > highest_address and bytes == 0, and
+    // the subtraction form cannot overflow when highest_address is 0xFFFFFFFF.
 
-    if ((config_mem_write_request_info->address + config_mem_write_request_info->bytes) >= config_mem_write_request_info->space_info->highest_address) {
+    uint32_t bytes_after_first = config_mem_write_request_info->space_info->highest_address - config_mem_write_request_info->address;
 
-        config_mem_write_request_info->bytes = (uint8_t) (config_mem_write_request_info->space_info->highest_address - config_mem_write_request_info->address) + 1; // length +1 due to 0...end
+    if ((uint32_t) (config_mem_write_request_info->bytes - 1) > bytes_after_first) {
+
+        config_mem_write_request_info->bytes = (uint16_t) (bytes_after_first + 1); // length +1 due to 0...end
 
     }
 
@@ -362,6 +367,18 @@ void ProtocolConfigMemWriteHandler_write_space_train_function_config_memory(open
 
 }
 
+    /** @brief Dispatch DCC CV (0xF8) write to two-phase handler. */
+void ProtocolConfigMemWriteHandler_write_space_dcc_cv(openlcb_statemachine_info_t *statemachine_info) {
+
+    config_mem_write_request_info_t config_mem_write_request_info;
+
+    config_mem_write_request_info.write_space_func = _interface->write_request_dcc_cv;
+    config_mem_write_request_info.space_info = &statemachine_info->openlcb_node->parameters->address_space_dcc_cv;
+
+    _dispatch_write_request(statemachine_info, &config_mem_write_request_info);
+
+}
+
 // ============================================================================
 // Write-Under-Mask Implementation
 // ============================================================================
@@ -481,11 +498,7 @@ static uint16_t _write_data_under_mask(openlcb_statemachine_info_t *statemachine
     }
 
     // Step 1: Read current values
-    read_count = _interface->config_memory_read(
-            statemachine_info->openlcb_node,
-            config_mem_write_request_info->address,
-            config_mem_write_request_info->bytes,
-            &temp);
+    read_count = _interface->config_memory_read(statemachine_info->openlcb_node, config_mem_write_request_info->address, config_mem_write_request_info->bytes, &temp);
 
     if (read_count < config_mem_write_request_info->bytes) {
 
@@ -510,11 +523,7 @@ static uint16_t _write_data_under_mask(openlcb_statemachine_info_t *statemachine
     // Step 3: Write back merged values
     if (_interface->config_memory_write) {
 
-        write_count = _interface->config_memory_write(
-                statemachine_info->openlcb_node,
-                config_mem_write_request_info->address,
-                config_mem_write_request_info->bytes,
-                &temp);
+        write_count = _interface->config_memory_write(statemachine_info->openlcb_node, config_mem_write_request_info->address, config_mem_write_request_info->bytes, &temp);
 
         if (write_count < config_mem_write_request_info->bytes) {
 
@@ -805,12 +814,7 @@ static uint16_t _write_data(openlcb_statemachine_info_t *statemachine_info, conf
 
     if (_interface->config_memory_write) {
 
-        write_count = _interface->config_memory_write(
-                statemachine_info->openlcb_node,
-                config_mem_write_request_info->address,
-                config_mem_write_request_info->bytes,
-                config_mem_write_request_info->write_buffer
-                );
+        write_count = _interface->config_memory_write(statemachine_info->openlcb_node, config_mem_write_request_info->address, config_mem_write_request_info->bytes, config_mem_write_request_info->write_buffer);
 
         if (write_count < config_mem_write_request_info->bytes) {
 
@@ -932,11 +936,7 @@ void ProtocolConfigMemWriteHandler_write_request_acdi_user(openlcb_statemachine_
 
             if (_interface->config_memory_write) {
 
-                write_count = _interface->config_memory_write(
-                        statemachine_info->openlcb_node,
-                        config_address,
-                        config_mem_write_request_info->bytes,
-                        config_mem_write_request_info->write_buffer);
+                write_count = _interface->config_memory_write(statemachine_info->openlcb_node, config_address, config_mem_write_request_info->bytes, config_mem_write_request_info->write_buffer);
 
             }
 
@@ -954,11 +954,7 @@ void ProtocolConfigMemWriteHandler_write_request_acdi_user(openlcb_statemachine_
 
             if (_interface->config_memory_write) {
 
-                write_count = _interface->config_memory_write(
-                        statemachine_info->openlcb_node,
-                        config_address,
-                        config_mem_write_request_info->bytes,
-                        config_mem_write_request_info->write_buffer);
+                write_count = _interface->config_memory_write(statemachine_info->openlcb_node, config_address, config_mem_write_request_info->bytes, config_mem_write_request_info->write_buffer);
 
             }
 
@@ -1079,10 +1075,7 @@ void ProtocolConfigMemWriteHandler_write_request_train_function_config_memory(op
 
             if (_interface && _interface->on_function_changed) {
 
-                _interface->on_function_changed(
-                        statemachine_info->openlcb_node,
-                        (uint32_t) fn,
-                        state->functions[fn]);
+                _interface->on_function_changed(statemachine_info->openlcb_node, (uint32_t) fn, state->functions[fn]);
 
             }
 

@@ -34,7 +34,7 @@
  * directly or call through to those callbacks.
  *
  * @author Jim Kueneman
- * @date 4 Mar 2026
+ * @date 28 Apr 2026
  */
 
 #include "openlcb_application.h"
@@ -43,7 +43,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
-#include <stdio.h>
 #include <string.h>
 
 #include "openlcb_types.h"
@@ -103,13 +102,7 @@ bool OpenLcbApplication_send_event_with_mti(openlcb_node_t *openlcb_node, event_
     msg.payload = (openlcb_payload_t *)&payload;
     msg.payload_type = BASIC;
 
-    OpenLcbUtilities_load_openlcb_message(
-        &msg,
-        openlcb_node->alias,
-        openlcb_node->id,
-        0,
-        NULL_NODE_ID,
-        mti);
+    OpenLcbUtilities_load_openlcb_message(&msg, openlcb_node->alias, openlcb_node->id, 0, NULL_NODE_ID, mti);
 
     OpenLcbUtilities_copy_event_id_to_openlcb_payload(&msg, event_id);
 
@@ -280,7 +273,7 @@ void OpenLcbApplication_clear_producer_ranges(openlcb_node_t *openlcb_node) {
      * @verbatim
      * @param openlcb_node    Pointer to the openlcb_node_t receiving the registration.
      * @param event_id_base   Base event_id_t of the range.
-     * @param range_size      Number of consecutive event IDs (event_range_count_enum).
+     * @param range_size      Exponent N from event_range_count_enum; range covers 2^N consecutive event IDs.
      * @endverbatim
      *
      * @return true if registered successfully, false if the range array is full.
@@ -316,7 +309,7 @@ bool OpenLcbApplication_register_consumer_range(openlcb_node_t *openlcb_node, ev
      * @verbatim
      * @param openlcb_node    Pointer to the openlcb_node_t receiving the registration.
      * @param event_id_base   Base event_id_t of the range.
-     * @param range_size      Number of consecutive event IDs (event_range_count_enum).
+     * @param range_size      Exponent N from event_range_count_enum; range covers 2^N consecutive event IDs.
      * @endverbatim
      *
      * @return true if registered successfully, false if the range array is full.
@@ -369,17 +362,62 @@ bool OpenLcbApplication_send_event_pc_report(openlcb_node_t *openlcb_node, event
     msg.payload = (openlcb_payload_t *) &payload;
     msg.payload_type = BASIC;
 
-    OpenLcbUtilities_load_openlcb_message(
-            &msg,
-            openlcb_node->alias,
-            openlcb_node->id,
-            0,
-            NULL_NODE_ID,
-            MTI_PC_EVENT_REPORT);
+    OpenLcbUtilities_load_openlcb_message(&msg, openlcb_node->alias, openlcb_node->id, 0, NULL_NODE_ID, MTI_PC_EVENT_REPORT);
 
-    OpenLcbUtilities_copy_event_id_to_openlcb_payload(
-            &msg,
-            event_id);
+    OpenLcbUtilities_copy_event_id_to_openlcb_payload(&msg, event_id);
+
+    if (_interface->send_openlcb_msg) {
+
+        return _interface->send_openlcb_msg(&msg);
+
+    }
+
+    return false;
+
+}
+
+    /**
+     * @brief Sends a Producer/Consumer Event Report with payload to the network.
+     *
+     * @details Algorithm:
+     * -# Refuse an empty payload, or one that with the 8-byte event ID would not fit in
+     *    LEN_EVENT_PAYLOAD (the most a receiver built on this library reassembles).
+     * -# Declare msg and a SNIP-sized payload on the stack; set payload_type to SNIP.
+     * -# Load the message with MTI_PC_EVENT_REPORT_WITH_PAYLOAD, copy in the event ID, then
+     *    the payload bytes after it.
+     * -# If the send callback is non-NULL, call it and return its result; otherwise return false.
+     *
+     * @verbatim
+     * @param openlcb_node   Pointer to the sending openlcb_node_t.
+     * @param event_id       64-bit event_id_t to report.
+     * @param payload        Bytes that follow the event ID.
+     * @param payload_count  How many, 1 to LEN_EVENT_PAYLOAD - 8.
+     * @endverbatim
+     *
+     * @return true if queued successfully; false if the transmit buffer is full, the
+     *         callback is NULL, or payload_count is out of range.
+     *
+     * @warning NULL pointer on the node causes a crash — no NULL check is performed.
+     */
+bool OpenLcbApplication_send_event_pc_report_with_payload(openlcb_node_t *openlcb_node, event_id_t event_id, const uint8_t *payload, uint16_t payload_count) {
+
+    if (payload_count == 0 || payload_count > LEN_EVENT_PAYLOAD - sizeof(event_id_t)) {
+
+        return false;
+
+    }
+
+    openlcb_msg_t msg = {0};
+    payload_snip_t msg_payload;
+
+    msg.payload = (openlcb_payload_t *) &msg_payload;
+    msg.payload_type = SNIP;
+
+    OpenLcbUtilities_load_openlcb_message(&msg, openlcb_node->alias, openlcb_node->id, 0, NULL_NODE_ID, MTI_PC_EVENT_REPORT_WITH_PAYLOAD);
+
+    OpenLcbUtilities_copy_event_id_to_openlcb_payload(&msg, event_id);
+
+    OpenLcbUtilities_copy_byte_array_to_openlcb_payload(&msg, payload, sizeof(event_id_t), payload_count);
 
     if (_interface->send_openlcb_msg) {
 
@@ -421,17 +459,9 @@ bool OpenLcbApplication_send_teach_event(openlcb_node_t *openlcb_node, event_id_
     msg.payload = (openlcb_payload_t *) &payload;
     msg.payload_type = BASIC;
 
-    OpenLcbUtilities_load_openlcb_message(
-            &msg,
-            openlcb_node->alias,
-            openlcb_node->id,
-            0,
-            NULL_NODE_ID,
-            MTI_EVENT_LEARN);
+    OpenLcbUtilities_load_openlcb_message(&msg, openlcb_node->alias, openlcb_node->id, 0, NULL_NODE_ID, MTI_EVENT_LEARN);
 
-    OpenLcbUtilities_copy_event_id_to_openlcb_payload(
-            &msg,
-            event_id);
+    OpenLcbUtilities_copy_event_id_to_openlcb_payload(&msg, event_id);
 
     if (_interface->send_openlcb_msg) {
 
@@ -475,18 +505,152 @@ bool OpenLcbApplication_send_initialization_event(openlcb_node_t *openlcb_node) 
     msg.payload = (openlcb_payload_t *) &payload;
     msg.payload_type = BASIC;
 
-    OpenLcbUtilities_load_openlcb_message(
-            &msg,
-            openlcb_node->alias,
-            openlcb_node->id,
-            0,
-            NULL_NODE_ID,
-            MTI_INITIALIZATION_COMPLETE);
+    OpenLcbUtilities_load_openlcb_message(&msg, openlcb_node->alias, openlcb_node->id, 0, NULL_NODE_ID, MTI_INITIALIZATION_COMPLETE);
 
-    OpenLcbUtilities_copy_node_id_to_openlcb_payload(
-            &msg,
-            openlcb_node->id,
-            0);
+    OpenLcbUtilities_copy_node_id_to_openlcb_payload(&msg, openlcb_node->id, 0);
+
+    if (_interface->send_openlcb_msg) {
+
+        return _interface->send_openlcb_msg(&msg);
+
+    }
+
+    return false;
+
+}
+
+    /**
+     * @brief Sends an addressed Verify Node ID request to a specific remote alias.
+     *
+     * @details Algorithm:
+     * -# Declare msg and payload on the stack with zero-initialization.
+     * -# Point msg.payload at the local payload buffer; set payload_type to BASIC.
+     * -# Call OpenLcbUtilities_load_openlcb_message() with the sending node's
+     *    alias/ID, the destination alias, the destination NodeID, and
+     *    MTI_VERIFY_NODE_ID_ADDRESSED (0x0488).
+     * -# When dest_node_id is non-zero, copy its 6-byte value to payload offset 0
+     *    so the remote node verifies its identity before replying.
+     * -# When dest_node_id is zero (NULL_NODE_ID), leave the payload empty so the
+     *    remote node always replies.
+     * -# If the send callback is non-NULL, call it and return its result; otherwise
+     *    return false.
+     *
+     * @verbatim
+     * @param openlcb_node    Pointer to the sending openlcb_node_t.
+     * @param dest_alias      12-bit CAN alias of the remote node to query.
+     * @param dest_node_id    Optional 48-bit node_id_t to verify; 0 for unconditional.
+     * @endverbatim
+     *
+     * @return true if queued successfully, false if the transmit buffer is full or
+     *         the callback is NULL.
+     *
+     * @warning NULL pointer on the node causes a crash — no NULL check is performed.
+     * @warning Returns false if OpenLcbApplication_initialize() was not called first.
+     */
+bool OpenLcbApplication_send_verify_node_id_addressed(openlcb_node_t *openlcb_node, uint16_t dest_alias, node_id_t dest_node_id) {
+
+    openlcb_msg_t msg = {0};
+    payload_basic_t payload;
+
+    msg.payload = (openlcb_payload_t *) &payload;
+    msg.payload_type = BASIC;
+
+    OpenLcbUtilities_load_openlcb_message(&msg, openlcb_node->alias, openlcb_node->id, dest_alias, dest_node_id, MTI_VERIFY_NODE_ID_ADDRESSED);
+
+    if (dest_node_id != NULL_NODE_ID) {
+
+        OpenLcbUtilities_copy_node_id_to_openlcb_payload(&msg, dest_node_id, 0);
+
+    }
+
+    if (_interface->send_openlcb_msg) {
+
+        return _interface->send_openlcb_msg(&msg);
+
+    }
+
+    return false;
+
+}
+
+    /**
+     * @brief Sends a global Verify Node ID broadcast asking every node to identify itself.
+     *
+     * @details Algorithm:
+     * -# Declare msg and payload on the stack with zero-initialization.
+     * -# Point msg.payload at the local payload buffer; set payload_type to BASIC.
+     * -# Call OpenLcbUtilities_load_openlcb_message() with the sending node's
+     *    alias/ID, a zero destination alias, NULL_NODE_ID destination, and
+     *    MTI_VERIFY_NODE_ID_GLOBAL (0x0490).
+     * -# Leave the payload empty so every node replies (no NodeID-prefix filter).
+     * -# If the send callback is non-NULL, call it and return its result; otherwise
+     *    return false.
+     *
+     * @verbatim
+     * @param openlcb_node    Pointer to the sending openlcb_node_t.
+     * @endverbatim
+     *
+     * @return true if queued successfully, false if the transmit buffer is full or
+     *         the callback is NULL.
+     *
+     * @warning NULL pointer on the node causes a crash — no NULL check is performed.
+     * @warning Returns false if OpenLcbApplication_initialize() was not called first.
+     * @warning Generates one reply per node on the network.
+     */
+bool OpenLcbApplication_send_verify_node_id_global(openlcb_node_t *openlcb_node) {
+
+    openlcb_msg_t msg = {0};
+    payload_basic_t payload;
+
+    msg.payload = (openlcb_payload_t *) &payload;
+    msg.payload_type = BASIC;
+
+    OpenLcbUtilities_load_openlcb_message(&msg, openlcb_node->alias, openlcb_node->id, 0, NULL_NODE_ID, MTI_VERIFY_NODE_ID_GLOBAL);
+
+    if (_interface->send_openlcb_msg) {
+
+        return _interface->send_openlcb_msg(&msg);
+
+    }
+
+    return false;
+
+}
+
+    /**
+     * @brief Sends an addressed Simple Node Information request to a specific remote alias.
+     *
+     * @details Algorithm:
+     * -# Declare msg and payload on the stack with zero-initialization.
+     * -# Point msg.payload at the local payload buffer; set payload_type to BASIC.
+     * -# Call OpenLcbUtilities_load_openlcb_message() with the sending node's
+     *    alias/ID, the destination alias, the destination NodeID, and
+     *    MTI_SIMPLE_NODE_INFO_REQUEST (0x0DE8).
+     * -# Leave the payload empty per SimpleNodeInformationS §4.1 (no payload).
+     * -# If the send callback is non-NULL, call it and return its result; otherwise
+     *    return false.
+     *
+     * @verbatim
+     * @param openlcb_node    Pointer to the sending openlcb_node_t.
+     * @param dest_alias      12-bit CAN alias of the remote node to query.
+     * @param dest_node_id    48-bit node_id_t of the remote node, or 0 if unresolved.
+     * @endverbatim
+     *
+     * @return true if queued successfully, false if the transmit buffer is full or
+     *         the callback is NULL.
+     *
+     * @warning NULL pointer on the node causes a crash — no NULL check is performed.
+     * @warning Returns false if OpenLcbApplication_initialize() was not called first.
+     */
+bool OpenLcbApplication_send_simple_node_info_request(openlcb_node_t *openlcb_node, uint16_t dest_alias, node_id_t dest_node_id) {
+
+    openlcb_msg_t msg = {0};
+    payload_basic_t payload;
+
+    msg.payload = (openlcb_payload_t *) &payload;
+    msg.payload_type = BASIC;
+
+    OpenLcbUtilities_load_openlcb_message(&msg, openlcb_node->alias, openlcb_node->id, dest_alias, dest_node_id, MTI_SIMPLE_NODE_INFO_REQUEST);
 
     if (_interface->send_openlcb_msg) {
 
@@ -520,12 +684,7 @@ uint16_t OpenLcbApplication_read_configuration_memory(openlcb_node_t *openlcb_no
 
     if (_interface->config_memory_read) {
 
-        return (_interface->config_memory_read(
-                openlcb_node,
-                address,
-                count,
-                buffer)
-                );
+        return (_interface->config_memory_read(openlcb_node, address, count, buffer));
 
     }
 
@@ -556,12 +715,7 @@ uint16_t OpenLcbApplication_write_configuration_memory(openlcb_node_t *openlcb_n
 
     if (_interface->config_memory_write) {
 
-        return (_interface->config_memory_write(
-                openlcb_node,
-                address,
-                count,
-                buffer)
-                );
+        return (_interface->config_memory_write(openlcb_node, address, count, buffer));
 
     }
 

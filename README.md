@@ -151,8 +151,8 @@ Install via the Arduino IDE Library Manager or manually:
 | `Wire`, `SPI` | Built into the Arduino core |
 
 The OpenLCB stack (`src/openlcb/`, `src/drivers/canbus/`) is vendored as the
-MustangPeak OpenLcbCLib — see it as a fixed external dependency (Node Standard §10);
-do not modify files under `src/`.
+MustangPeak OpenLcbCLib, upstream `76957356` (taken 2026-12-07) — see it as a fixed external
+dependency (Node Standard §10); do not modify files under `src/`.
 
 > **Board package:** Use [Earle Philhower's RP2040 package](https://github.com/earlephilhower/arduino-pico#installation) — **not** the Mbed package.
 > Board target: `rp2040:rp2040:rpipico2`

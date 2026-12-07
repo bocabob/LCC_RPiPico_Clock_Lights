@@ -32,7 +32,7 @@
  * Module_initialize() functions in the correct order.
  *
  * @author Jim Kueneman
- * @date 04 Apr 2026
+ * @date 28 Apr 2026
  */
 
 #include "openlcb_config.h"
@@ -88,9 +88,15 @@
 #endif
 #endif
 
-// CAN transport
+// Transport-specific includes
+#ifdef OPENLCB_COMPILE_CAN
 #include "../drivers/canbus/can_tx_statemachine.h"
 #include "../drivers/canbus/can_main_statemachine.h"
+#endif
+
+#ifdef OPENLCB_COMPILE_TCP
+#include "../drivers/tcp_ip/tcp_config.h"
+#endif
 
 // ---- Internal storage for built interface structs ----
 
@@ -124,6 +130,10 @@ static interface_openlcb_application_broadcast_time_t _app_broadcast_time;
 #ifdef OPENLCB_COMPILE_TRAIN
 static interface_protocol_train_handler_t _train_handler;
 static interface_openlcb_application_train_t _app_train;
+#endif
+
+#ifdef OPENLCB_COMPILE_DCC_CV
+static interface_openlcb_application_dcc_cv_t _app_dcc_cv;
 #endif
 
 #if defined(OPENLCB_COMPILE_TRAIN) && defined(OPENLCB_COMPILE_TRAIN_SEARCH)
@@ -238,6 +248,9 @@ static void _build_app_broadcast_time(void) {
     _app_broadcast_time.on_time_received = _config->on_broadcast_time_received;
     _app_broadcast_time.on_date_received = _config->on_broadcast_date_received;
     _app_broadcast_time.on_year_received = _config->on_broadcast_year_received;
+    _app_broadcast_time.on_rate_received = _config->on_broadcast_rate_received;
+    _app_broadcast_time.on_clock_started = _config->on_broadcast_clock_started;
+    _app_broadcast_time.on_clock_stopped = _config->on_broadcast_clock_stopped;
     _app_broadcast_time.on_date_rollover = _config->on_broadcast_date_rollover;
 
 }
@@ -299,7 +312,8 @@ static void _build_train_search_handler(void) {
     memset(&_train_search, 0, sizeof(_train_search));
 
     _train_search.on_search_matched  = _config->on_train_search_matched;
-    _train_search.on_search_no_match = _config->on_train_search_no_match;
+    _train_search.on_search_no_match_with_allocate = _config->on_train_search_no_match_with_allocate;
+    _train_search.on_search_reply    = _config->on_train_search_reply;
 
 }
 
@@ -341,8 +355,7 @@ static void _build_stream_handler(void) {
 // ---- Per-space stream read-request callbacks ----
 
     /** @brief Stream read from CDI (0xFF): copy from node->parameters->cdi[]. */
-static uint16_t _stream_read_request_config_definition_info(
-        openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
+static uint16_t _stream_read_request_config_definition_info(openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
 
     if (!node->parameters->cdi) {
 
@@ -357,8 +370,7 @@ static uint16_t _stream_read_request_config_definition_info(
 }
 
     /** @brief Stream read from All (0xFE): same layout as CDI. */
-static uint16_t _stream_read_request_all(
-        openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
+static uint16_t _stream_read_request_all(openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
 
     if (!node->parameters->cdi) {
 
@@ -373,8 +385,7 @@ static uint16_t _stream_read_request_all(
 }
 
     /** @brief Stream read from Config Memory (0xFD): delegate to user callback. */
-static uint16_t _stream_read_request_configuration_memory(
-        openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
+static uint16_t _stream_read_request_configuration_memory(openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
 
     if (!_config->config_mem_read) {
 
@@ -455,8 +466,7 @@ static uint16_t _read_field_array(const _config_field_t *fields,
 
 }
 
-static uint16_t _stream_read_request_acdi_manufacturer(
-        openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
+static uint16_t _stream_read_request_acdi_manufacturer(openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
 
     const _config_field_t fields[] = {
 
@@ -490,8 +500,7 @@ static uint16_t _stream_read_request_acdi_manufacturer(
      * User name and description are stored in configuration memory (0xFD space)
      * starting at CONFIG_MEM_CONFIG_USER_NAME_OFFSET.
      */
-static uint16_t _stream_read_request_acdi_user(
-        openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
+static uint16_t _stream_read_request_acdi_user(openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
 
     uint16_t filled = 0;
 
@@ -527,8 +536,7 @@ static uint16_t _stream_read_request_acdi_user(
 
             }
 
-            uint16_t actual = _config->config_mem_read(
-                    node, config_addr, to_read, (configuration_memory_buffer_t *) &buffer[filled]);
+            uint16_t actual = _config->config_mem_read(node, config_addr, to_read, (configuration_memory_buffer_t *) &buffer[filled]);
 
             filled += actual;
 
@@ -561,8 +569,7 @@ static uint16_t _stream_read_request_acdi_user(
 
             }
 
-            uint16_t actual = _config->config_mem_read(
-                    node, config_addr, to_read, (configuration_memory_buffer_t *) &buffer[filled]);
+            uint16_t actual = _config->config_mem_read(node, config_addr, to_read, (configuration_memory_buffer_t *) &buffer[filled]);
 
             filled += actual;
 
@@ -587,8 +594,7 @@ static uint16_t _stream_read_request_acdi_user(
 #ifdef OPENLCB_COMPILE_TRAIN
 
     /** @brief Stream read from Train FDI (0xFA): copy from node->parameters->fdi[]. */
-static uint16_t _stream_read_request_train_function_definition_info(
-        openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
+static uint16_t _stream_read_request_train_function_definition_info(openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
 
     if (!node->parameters->fdi) {
 
@@ -608,8 +614,7 @@ static uint16_t _stream_read_request_train_function_definition_info(
      * @details Each 16-bit function value occupies 2 bytes big-endian:
      * address/2 = fn_index, address%2 selects high/low byte.
      */
-static uint16_t _stream_read_request_train_function_config_memory(
-        openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
+static uint16_t _stream_read_request_train_function_config_memory(openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
 
     train_state_t *state = OpenLcbApplicationTrain_get_state(node);
 
@@ -646,16 +651,14 @@ static uint16_t _stream_read_request_train_function_config_memory(
 #endif /* OPENLCB_COMPILE_TRAIN */
 
     /** @brief Stream write to Config Memory (0xFD): delegates to user config_mem_write. */
-static uint16_t _stream_write_request_configuration_memory(
-        openlcb_node_t *node, uint32_t address, uint16_t count, const uint8_t *buffer) {
+static uint16_t _stream_write_request_configuration_memory(openlcb_node_t *node, uint32_t address, uint16_t count, const uint8_t *buffer) {
 
     return _config->config_mem_write(node, address, count, (configuration_memory_buffer_t *) buffer);
 
 }
 
     /** @brief Stream write to ACDI User (0xFB): delegates to user config_mem_write with low_address offset. */
-static uint16_t _stream_write_request_acdi_user(
-        openlcb_node_t *node, uint32_t address, uint16_t count, const uint8_t *buffer) {
+static uint16_t _stream_write_request_acdi_user(openlcb_node_t *node, uint32_t address, uint16_t count, const uint8_t *buffer) {
 
     uint32_t config_address = address + node->parameters->address_space_acdi_user.low_address;
 
@@ -671,8 +674,7 @@ static uint16_t _stream_write_request_acdi_user(
      * @details Each 16-bit function value occupies 2 bytes big-endian:
      * address/2 = fn_index, address%2 selects high/low byte.
      */
-static uint16_t _stream_write_request_train_function_config_memory(
-        openlcb_node_t *node, uint32_t address, uint16_t count, const uint8_t *buffer) {
+static uint16_t _stream_write_request_train_function_config_memory(openlcb_node_t *node, uint32_t address, uint16_t count, const uint8_t *buffer) {
 
     train_state_t *state = OpenLcbApplicationTrain_get_state(node);
 
@@ -717,7 +719,9 @@ static void _build_config_mem_stream_handler(void) {
 
     memset(&_config_mem_stream, 0, sizeof(_config_mem_stream));
 
-    _config_mem_stream.send_openlcb_msg = &CanTxStatemachine_send_openlcb_message;
+    // Through the main state machine's send path, so a local node on the
+    // other end of the stream sees the reply datagram, data and completion
+    _config_mem_stream.send_openlcb_msg = &OpenLcbMainStatemachine_send_with_sibling_dispatch;
 
     _config_mem_stream.load_datagram_received_ok_message =
             &ProtocolDatagramHandler_load_datagram_received_ok_message;
@@ -789,14 +793,13 @@ static void _build_login_statemachine(void) {
 
     memset(&_login_sm, 0, sizeof(_login_sm));
 
-    // Direct transport send — login has its own inline sibling dispatch (Phase 2)
-    _login_sm.send_openlcb_msg = &CanTxStatemachine_send_openlcb_message;
+    // Through the main state machine's send path: queued on multi-node devices
+    // and shown to the other local nodes on its dispatch stack
+    _login_sm.send_openlcb_msg = &OpenLcbMainStatemachine_send_with_sibling_dispatch;
 
     // Library-internal wiring
     _login_sm.openlcb_node_get_first          = &OpenLcbNode_get_first;
     _login_sm.openlcb_node_get_next           = &OpenLcbNode_get_next;
-    _login_sm.openlcb_node_get_count          = &OpenLcbNode_get_count;
-    _login_sm.process_main_statemachine       = &OpenLcbMainStatemachine_process_main_statemachine;
     _login_sm.load_initialization_complete    = &OpenLcbLoginStatemachineHandler_load_initialization_complete;
     _login_sm.load_producer_events            = &OpenLcbLoginStatemachineHandler_load_producer_event;
     _login_sm.load_consumer_events            = &OpenLcbLoginStatemachineHandler_load_consumer_event;
@@ -818,6 +821,7 @@ static void _build_msg_network(void) {
 
     _msg_network.on_optional_interaction_rejected = _config->on_optional_interaction_rejected;
     _msg_network.on_terminate_due_to_error        = _config->on_terminate_due_to_error;
+    _msg_network.on_verified_node_id              = _config->on_verified_node_id;
 
 }
 
@@ -829,6 +833,8 @@ static void _build_snip(void) {
 #ifdef OPENLCB_COMPILE_MEMORY_CONFIGURATION
     _snip.config_memory_read = _config->config_mem_read;
 #endif
+
+    _snip.on_snip_reply = _config->on_snip_reply;
 
 }
 
@@ -860,6 +866,16 @@ static void _build_config_mem_read(void) {
     _config_read.read_request_config_mem = &ProtocolConfigMemReadHandler_read_request_config_mem;
     _config_read.read_request_acdi_manufacturer = &ProtocolConfigMemReadHandler_read_request_acdi_manufacturer;
     _config_read.read_request_acdi_user = &ProtocolConfigMemReadHandler_read_request_acdi_user;
+
+    // Claimed only when the application supplied a hook, so that without one a read of
+    // space 0xF8 is rejected as unimplemented rather than answered with an error reply.
+#ifdef OPENLCB_COMPILE_DCC_CV
+    if (_config->dcc_cv_read) {
+
+        _config_read.read_request_dcc_cv = &OpenLcbApplicationDccCv_handle_read_request;
+
+    }
+#endif
 #endif
 
     // Train profile: FDI + Function Config Memory read request handlers
@@ -870,7 +886,13 @@ static void _build_config_mem_read(void) {
 #endif
 
     // User extension
+#ifdef OPENLCB_COMPILE_DCC_CV
+    // The DCC CV module answers the reply time for space 0xF8 and forwards every
+    // other space to the application's callback (kept in _app_dcc_cv).
+    _config_read.delayed_reply_time = &OpenLcbApplicationDccCv_read_delayed_reply_time;
+#else
     _config_read.delayed_reply_time = _config->config_mem_read_delayed_reply_time;
+#endif
 
 }
 
@@ -886,6 +908,14 @@ static void _build_config_mem_write(void) {
 #ifndef OPENLCB_COMPILE_BOOTLOADER
     _config_write.write_request_config_mem                = &ProtocolConfigMemWriteHandler_write_request_config_mem;
     _config_write.write_request_acdi_user                 =  &ProtocolConfigMemWriteHandler_write_request_acdi_user;
+
+#ifdef OPENLCB_COMPILE_DCC_CV
+    if (_config->dcc_cv_write) {
+
+        _config_write.write_request_dcc_cv                = &OpenLcbApplicationDccCv_handle_write_request;
+
+    }
+#endif
 #endif
 
     // Train profile: Function Config Memory write request handler
@@ -900,11 +930,15 @@ static void _build_config_mem_write(void) {
 #ifdef OPENLCB_COMPILE_FIRMWARE
     _config_write.write_request_firmware = _config->firmware_write;
 #endif
+#ifdef OPENLCB_COMPILE_DCC_CV
+    _config_write.delayed_reply_time = &OpenLcbApplicationDccCv_write_delayed_reply_time;
+#else
     _config_write.delayed_reply_time = _config->config_mem_write_delayed_reply_time;
+#endif
 
 }
 
-    /** @brief Wires operations commands (options, address space info, lock, reboot, factory reset) into the config ops interface. */
+    /** @brief Wires operations commands (options, address space info, lock, reboot, factory reset, update complete) into the config ops interface. */
 static void _build_config_mem_operations(void) {
 
     memset(&_config_ops, 0, sizeof(_config_ops));
@@ -926,6 +960,7 @@ static void _build_config_mem_operations(void) {
     _config_ops.operations_request_reset_reboot           = _config->reboot;
 #ifndef OPENLCB_COMPILE_BOOTLOADER
     _config_ops.operations_request_factory_reset          = _config->factory_reset;
+    _config_ops.operations_request_update_complete        = _config->update_complete;
 #endif
 
 }
@@ -961,6 +996,11 @@ static void _build_datagram_handler(void) {
     // Write address spaces
     _datagram.memory_write_space_configuration_memory = &ProtocolConfigMemWriteHandler_write_space_config_memory;
     _datagram.memory_write_space_acdi_user            = &ProtocolConfigMemWriteHandler_write_space_acdi_user;
+
+#ifdef OPENLCB_COMPILE_DCC_CV
+    _datagram.memory_read_space_dcc_cv                = &ProtocolConfigMemReadHandler_read_space_dcc_cv;
+    _datagram.memory_write_space_dcc_cv               = &ProtocolConfigMemWriteHandler_write_space_dcc_cv;
+#endif
 #endif /* OPENLCB_COMPILE_BOOTLOADER */
 
 #ifdef OPENLCB_COMPILE_FIRMWARE
@@ -976,21 +1016,81 @@ static void _build_datagram_handler(void) {
 
     // Operations commands -- bootloader needs options, address space info, freeze/unfreeze, reset/reboot
     _datagram.memory_options_cmd                                = &ProtocolConfigMemOperationsHandler_options_cmd;
-    _datagram.memory_options_reply                              = &ProtocolConfigMemOperationsHandler_options_reply;
+    _datagram.memory_options_reply                              = &ProtocolDatagramHandler_handle_config_mem_reply;
     _datagram.memory_get_address_space_info                     = &ProtocolConfigMemOperationsHandler_get_address_space_info;
-    _datagram.memory_get_address_space_info_reply_not_present   = &ProtocolConfigMemOperationsHandler_get_address_space_info_reply_not_present;
-    _datagram.memory_get_address_space_info_reply_present       = &ProtocolConfigMemOperationsHandler_get_address_space_info_reply_present;
+    _datagram.memory_get_address_space_info_reply_not_present   = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_get_address_space_info_reply_present       = &ProtocolDatagramHandler_handle_config_mem_reply;
     _datagram.memory_unfreeze                                   = &ProtocolConfigMemOperationsHandler_unfreeze;
     _datagram.memory_freeze                                     = &ProtocolConfigMemOperationsHandler_freeze;
     _datagram.memory_reset_reboot                               = &ProtocolConfigMemOperationsHandler_reset_reboot;
 
 #ifndef OPENLCB_COMPILE_BOOTLOADER
     _datagram.memory_reserve_lock                               = &ProtocolConfigMemOperationsHandler_reserve_lock;
-    _datagram.memory_reserve_lock_reply                         = &ProtocolConfigMemOperationsHandler_reserve_lock_reply;
+    _datagram.memory_reserve_lock_reply                         = &ProtocolDatagramHandler_handle_config_mem_reply;
     _datagram.memory_get_unique_id                              = &ProtocolConfigMemOperationsHandler_get_unique_id;
-    _datagram.memory_get_unique_id_reply                        = &ProtocolConfigMemOperationsHandler_get_unique_id_reply;
+    _datagram.memory_get_unique_id_reply                        = &ProtocolDatagramHandler_handle_config_mem_reply;
     _datagram.memory_update_complete                            = &ProtocolConfigMemOperationsHandler_update_complete;
     _datagram.memory_factory_reset                              = &ProtocolConfigMemOperationsHandler_factory_reset;
+
+    // Replies to this node's own Memory Configuration requests: acknowledge
+    // with Datagram Received OK and pass to the application (on_config_mem_reply)
+    _datagram.on_config_mem_reply = _config->on_config_mem_reply;
+    _datagram.memory_read_space_config_description_info_reply_ok                  = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_space_all_reply_ok                                      = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_space_configuration_memory_reply_ok                     = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_space_acdi_manufacturer_reply_ok                        = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_space_acdi_user_reply_ok                                = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_space_train_function_definition_info_reply_ok           = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_space_train_function_config_memory_reply_ok             = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_space_config_description_info_reply_fail                = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_space_all_reply_fail                                    = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_space_configuration_memory_reply_fail                   = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_space_acdi_manufacturer_reply_fail                      = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_space_acdi_user_reply_fail                              = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_space_train_function_definition_info_reply_fail         = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_space_train_function_config_memory_reply_fail           = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_stream_space_config_description_info_reply_ok           = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_stream_space_all_reply_ok                               = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_stream_space_configuration_memory_reply_ok              = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_stream_space_acdi_manufacturer_reply_ok                 = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_stream_space_acdi_user_reply_ok                         = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_stream_space_train_function_definition_info_reply_ok    = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_stream_space_train_function_config_memory_reply_ok      = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_stream_space_config_description_info_reply_fail         = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_stream_space_all_reply_fail                             = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_stream_space_configuration_memory_reply_fail            = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_stream_space_acdi_manufacturer_reply_fail               = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_stream_space_acdi_user_reply_fail                       = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_stream_space_train_function_definition_info_reply_fail  = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_read_stream_space_train_function_config_memory_reply_fail    = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_space_config_description_info_reply_ok                 = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_space_all_reply_ok                                     = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_space_configuration_memory_reply_ok                    = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_space_acdi_manufacturer_reply_ok                       = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_space_acdi_user_reply_ok                               = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_space_train_function_definition_info_reply_ok          = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_space_train_function_config_memory_reply_ok            = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_space_config_description_info_reply_fail               = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_space_all_reply_fail                                   = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_space_configuration_memory_reply_fail                  = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_space_acdi_manufacturer_reply_fail                     = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_space_acdi_user_reply_fail                             = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_space_train_function_definition_info_reply_fail        = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_space_train_function_config_memory_reply_fail          = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_stream_space_config_description_info_reply_ok          = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_stream_space_all_reply_ok                              = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_stream_space_configuration_memory_reply_ok             = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_stream_space_acdi_manufacturer_reply_ok                = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_stream_space_acdi_user_reply_ok                        = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_stream_space_train_function_definition_info_reply_ok   = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_stream_space_train_function_config_memory_reply_ok     = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_stream_space_config_description_info_reply_fail        = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_stream_space_all_reply_fail                            = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_stream_space_configuration_memory_reply_fail           = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_stream_space_acdi_manufacturer_reply_fail              = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_stream_space_acdi_user_reply_fail                      = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_stream_space_train_function_definition_info_reply_fail = &ProtocolDatagramHandler_handle_config_mem_reply;
+    _datagram.memory_write_stream_space_train_function_config_memory_reply_fail   = &ProtocolDatagramHandler_handle_config_mem_reply;
 
     // Write-under-mask address spaces
     _datagram.memory_write_under_mask_space_config_description_info      = &ProtocolConfigMemWriteHandler_write_under_mask_space_config_description_info;
@@ -1070,7 +1170,12 @@ static void _build_main_statemachine(void) {
     // Hardware bindings
     _main_sm.lock_shared_resources   = _config->lock_shared_resources;
     _main_sm.unlock_shared_resources = _config->unlock_shared_resources;
+#ifdef OPENLCB_COMPILE_CAN
     _main_sm.send_openlcb_msg        = &CanTxStatemachine_send_openlcb_message;
+#endif
+#ifdef OPENLCB_COMPILE_TCP
+    _main_sm.send_openlcb_msg        = TcpConfig_get_send_openlcb_msg();
+#endif
 
     // Clock access (injected to maintain decoupling)
     _main_sm.get_current_tick = &OpenLcbConfig_get_global_100ms_tick;
@@ -1080,6 +1185,7 @@ static void _build_main_statemachine(void) {
     _main_sm.openlcb_node_get_next     = &OpenLcbNode_get_next;
     _main_sm.openlcb_node_is_last      = &OpenLcbNode_is_last;
     _main_sm.openlcb_node_get_count    = &OpenLcbNode_get_count;
+    _main_sm.openlcb_node_get_by_index = &OpenLcbNode_get_by_index;
     _main_sm.load_interaction_rejected = &OpenLcbMainStatemachine_load_interaction_rejected;
 
     // Required Message Network handlers
@@ -1138,6 +1244,9 @@ static void _build_main_statemachine(void) {
     _main_sm.datagram_ok_reply       = &ProtocolDatagramHandler_datagram_received_ok;
     _main_sm.datagram_rejected_reply = &ProtocolDatagramHandler_datagram_rejected;
     _main_sm.load_datagram_rejected  = &ProtocolDatagramHandler_load_datagram_rejected_message;
+    _main_sm.datagram_sent           = &ProtocolDatagramHandler_datagram_sent;
+    _main_sm.datagram_resend_due     = &ProtocolDatagramHandler_datagram_resend_due;
+    _main_sm.datagram_resend_queued  = &ProtocolDatagramHandler_datagram_resend_queued;
 #endif
 
 #ifdef OPENLCB_COMPILE_TRAIN
@@ -1150,6 +1259,7 @@ static void _build_main_statemachine(void) {
 #if defined(OPENLCB_COMPILE_TRAIN) && defined(OPENLCB_COMPILE_TRAIN_SEARCH)
     _main_sm.train_search_event_handler    = &ProtocolTrainSearchHandler_handle_search_event;
     _main_sm.train_search_no_match_handler = &ProtocolTrainSearchHandler_handle_search_no_match;
+    _main_sm.train_search_reply_handler    = &ProtocolTrainSearchHandler_handle_search_reply;
     _main_sm.is_train_search_event         = &ProtocolTrainSearchHandler_is_search_event;
 #endif
 
@@ -1177,6 +1287,23 @@ static void _build_application(void) {
 #endif
 
 }
+
+#ifdef OPENLCB_COMPILE_DCC_CV
+
+    /** @brief Wires the CAN send function and the application's CV hooks into the DCC CV module. */
+static void _build_app_dcc_cv(void) {
+
+    memset(&_app_dcc_cv, 0, sizeof(_app_dcc_cv));
+
+    _app_dcc_cv.send_openlcb_msg = &OpenLcbMainStatemachine_send_with_sibling_dispatch;
+    _app_dcc_cv.dcc_cv_read      = _config->dcc_cv_read;
+    _app_dcc_cv.dcc_cv_write     = _config->dcc_cv_write;
+    _app_dcc_cv.config_mem_read_delayed_reply_time  = _config->config_mem_read_delayed_reply_time;
+    _app_dcc_cv.config_mem_write_delayed_reply_time = _config->config_mem_write_delayed_reply_time;
+
+}
+
+#endif /* OPENLCB_COMPILE_DCC_CV */
 
 // ---- Public API ----
 
@@ -1224,6 +1351,10 @@ void OpenLcbConfig_initialize(const openlcb_config_t *config) {
     _build_config_mem_operations();
 #endif
 
+#ifdef OPENLCB_COMPILE_DCC_CV
+    _build_app_dcc_cv();
+#endif
+
 #ifdef OPENLCB_COMPILE_BROADCAST_TIME
     _build_broadcast_time();
     _build_app_broadcast_time();
@@ -1260,6 +1391,10 @@ void OpenLcbConfig_initialize(const openlcb_config_t *config) {
 #endif
     ProtocolConfigMemWriteHandler_initialize(&_config_write);
     ProtocolConfigMemOperationsHandler_initialize(&_config_ops);
+#endif
+
+#ifdef OPENLCB_COMPILE_DCC_CV
+    OpenLcbApplicationDccCv_initialize(&_app_dcc_cv);
 #endif
 
 #ifdef OPENLCB_COMPILE_EVENTS
@@ -1347,12 +1482,22 @@ static void _run_periodic_services(void) {
     OpenLcbApplicationTrain_100ms_timer_tick(tick);
 #endif
 
+#if defined(OPENLCB_COMPILE_TRAIN) && defined(OPENLCB_COMPILE_TRAIN_SEARCH)
+    ProtocolTrainSearchHandler_100ms_timer_tick(tick);
+#endif
+
+#ifdef OPENLCB_COMPILE_DCC_CV
+    OpenLcbApplicationDccCv_run(tick);
+#endif
+
 }
 
     /** @brief Runs one iteration of all state machines and periodic services. */
 void OpenLcbConfig_run(void) {
 
+#ifdef OPENLCB_COMPILE_CAN
     CanMainStatemachine_run();
+#endif
     OpenLcbLoginStatemachine_run();
     OpenLcbMainStatemachine_run();
 
@@ -1381,22 +1526,19 @@ void OpenLcbConfig_100ms_timer_tick(void) {
 #ifdef GTEST
 #if defined(OPENLCB_COMPILE_STREAM) && defined(OPENLCB_COMPILE_MEMORY_CONFIGURATION) && !defined(OPENLCB_COMPILE_BOOTLOADER)
 
-uint16_t OpenLcbConfigTest_stream_read_request_config_definition_info(
-        openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
+uint16_t OpenLcbConfigTest_stream_read_request_config_definition_info(openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
 
     return _stream_read_request_config_definition_info(node, address, count, buffer);
 
 }
 
-uint16_t OpenLcbConfigTest_stream_read_request_all(
-        openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
+uint16_t OpenLcbConfigTest_stream_read_request_all(openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
 
     return _stream_read_request_all(node, address, count, buffer);
 
 }
 
-uint16_t OpenLcbConfigTest_stream_read_request_configuration_memory(
-        openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
+uint16_t OpenLcbConfigTest_stream_read_request_configuration_memory(openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
 
     return _stream_read_request_configuration_memory(node, address, count, buffer);
 
@@ -1409,15 +1551,13 @@ uint16_t OpenLcbConfigTest_read_field_array(const _config_field_t *fields,
 
 }
 
-uint16_t OpenLcbConfigTest_stream_read_request_acdi_manufacturer(
-        openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
+uint16_t OpenLcbConfigTest_stream_read_request_acdi_manufacturer(openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
 
     return _stream_read_request_acdi_manufacturer(node, address, count, buffer);
 
 }
 
-uint16_t OpenLcbConfigTest_stream_read_request_acdi_user(
-        openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
+uint16_t OpenLcbConfigTest_stream_read_request_acdi_user(openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
 
     return _stream_read_request_acdi_user(node, address, count, buffer);
 
@@ -1425,15 +1565,13 @@ uint16_t OpenLcbConfigTest_stream_read_request_acdi_user(
 
 #ifdef OPENLCB_COMPILE_TRAIN
 
-uint16_t OpenLcbConfigTest_stream_read_request_train_function_definition_info(
-        openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
+uint16_t OpenLcbConfigTest_stream_read_request_train_function_definition_info(openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
 
     return _stream_read_request_train_function_definition_info(node, address, count, buffer);
 
 }
 
-uint16_t OpenLcbConfigTest_stream_read_request_train_function_config_memory(
-        openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
+uint16_t OpenLcbConfigTest_stream_read_request_train_function_config_memory(openlcb_node_t *node, uint32_t address, uint16_t count, uint8_t *buffer) {
 
     return _stream_read_request_train_function_config_memory(node, address, count, buffer);
 
@@ -1441,15 +1579,13 @@ uint16_t OpenLcbConfigTest_stream_read_request_train_function_config_memory(
 
 #endif /* OPENLCB_COMPILE_TRAIN */
 
-uint16_t OpenLcbConfigTest_stream_write_request_configuration_memory(
-        openlcb_node_t *node, uint32_t address, uint16_t count, const uint8_t *buffer) {
+uint16_t OpenLcbConfigTest_stream_write_request_configuration_memory(openlcb_node_t *node, uint32_t address, uint16_t count, const uint8_t *buffer) {
 
     return _stream_write_request_configuration_memory(node, address, count, buffer);
 
 }
 
-uint16_t OpenLcbConfigTest_stream_write_request_acdi_user(
-        openlcb_node_t *node, uint32_t address, uint16_t count, const uint8_t *buffer) {
+uint16_t OpenLcbConfigTest_stream_write_request_acdi_user(openlcb_node_t *node, uint32_t address, uint16_t count, const uint8_t *buffer) {
 
     return _stream_write_request_acdi_user(node, address, count, buffer);
 
@@ -1457,8 +1593,7 @@ uint16_t OpenLcbConfigTest_stream_write_request_acdi_user(
 
 #ifdef OPENLCB_COMPILE_TRAIN
 
-uint16_t OpenLcbConfigTest_stream_write_request_train_function_config_memory(
-        openlcb_node_t *node, uint32_t address, uint16_t count, const uint8_t *buffer) {
+uint16_t OpenLcbConfigTest_stream_write_request_train_function_config_memory(openlcb_node_t *node, uint32_t address, uint16_t count, const uint8_t *buffer) {
 
     return _stream_write_request_train_function_config_memory(node, address, count, buffer);
 

@@ -42,11 +42,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
-#include <stdio.h> // printf
 
 #include "can_types.h"
 #include "../../openlcb/openlcb_types.h"
 #include "../../openlcb/openlcb_defines.h"
+
+#ifdef OPENLCB_COMPILE_CAN
 
 
 /** @brief Saved pointer to the dependency-injected login state machine interface. */
@@ -137,3 +138,5 @@ void CanLoginStatemachine_run(can_statemachine_info_t *can_statemachine_info) {
     }
 
 }
+
+#endif /* OPENLCB_COMPILE_CAN */

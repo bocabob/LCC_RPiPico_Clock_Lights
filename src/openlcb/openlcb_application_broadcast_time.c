@@ -198,6 +198,7 @@ broadcast_clock_state_t *OpenLcbApplicationBroadcastTime_setup_consumer(openlcb_
     }
 
     clock->is_consumer = 1;
+    clock->consumer_node = openlcb_node;
 
     if (openlcb_node) {
 
@@ -311,6 +312,230 @@ void OpenLcbApplicationBroadcastTime_stop(event_id_t clock_id) {
     }
 
     broadcast_clock->state.is_running = false;
+
+}
+
+    /**
+     * @brief Updates this clock's local time and fires the on_time_received callback.
+     *
+     * @details Algorithm:
+     * -# Find the clock slot for clock_id; if not found, return immediately.
+     * -# Write hour, minute, and mark time.valid = true.
+     * -# Reset state.ms_accumulator to 0 so the next minute boundary is measured
+     *    from the new time — matches receive-side _handle_report_time behavior.
+     * -# Fire on_time_received on the application interface.
+     *
+     * @verbatim
+     * @param openlcb_node  Pointer to the node owning the clock (passed to callback).
+     * @param clock_id      64-bit event_id_t identifying the clock.
+     * @param hour          Hour value to apply (0-23).
+     * @param minute        Minute value to apply (0-59).
+     * @endverbatim
+     */
+void OpenLcbApplicationBroadcastTime_set_local_time(openlcb_node_t *openlcb_node, event_id_t clock_id, uint8_t hour, uint8_t minute) {
+
+    broadcast_clock_t *clock = _find_clock_by_id(clock_id);
+
+    if (!clock) {
+
+        return;
+
+    }
+
+    clock->state.time.hour = hour;
+    clock->state.time.minute = minute;
+    clock->state.time.valid = true;
+    clock->state.ms_accumulator = 0;
+
+    if (_interface && _interface->on_time_received) {
+
+        _interface->on_time_received(openlcb_node, &clock->state);
+
+    }
+
+}
+
+    /**
+     * @brief Updates this clock's local date and fires the on_date_received callback.
+     *
+     * @details Algorithm:
+     * -# Find the clock slot for clock_id; if not found, return immediately.
+     * -# Write month, day, and mark date.valid = true.
+     * -# Fire on_date_received on the application interface.
+     *
+     * @verbatim
+     * @param openlcb_node  Pointer to the node owning the clock (passed to callback).
+     * @param clock_id      64-bit event_id_t identifying the clock.
+     * @param month         Month value to apply (1-12).
+     * @param day           Day value to apply (1-31).
+     * @endverbatim
+     */
+void OpenLcbApplicationBroadcastTime_set_local_date(openlcb_node_t *openlcb_node, event_id_t clock_id, uint8_t month, uint8_t day) {
+
+    broadcast_clock_t *clock = _find_clock_by_id(clock_id);
+
+    if (!clock) {
+
+        return;
+
+    }
+
+    clock->state.date.month = month;
+    clock->state.date.day = day;
+    clock->state.date.valid = true;
+
+    if (_interface && _interface->on_date_received) {
+
+        _interface->on_date_received(openlcb_node, &clock->state);
+
+    }
+
+}
+
+    /**
+     * @brief Updates this clock's local year and fires the on_year_received callback.
+     *
+     * @details Algorithm:
+     * -# Find the clock slot for clock_id; if not found, return immediately.
+     * -# Write year and mark year.valid = true.
+     * -# Fire on_year_received on the application interface.
+     *
+     * @verbatim
+     * @param openlcb_node  Pointer to the node owning the clock (passed to callback).
+     * @param clock_id      64-bit event_id_t identifying the clock.
+     * @param year          Year value to apply (0-4095).
+     * @endverbatim
+     */
+void OpenLcbApplicationBroadcastTime_set_local_year(openlcb_node_t *openlcb_node, event_id_t clock_id, uint16_t year) {
+
+    broadcast_clock_t *clock = _find_clock_by_id(clock_id);
+
+    if (!clock) {
+
+        return;
+
+    }
+
+    clock->state.year.year = year;
+    clock->state.year.valid = true;
+
+    if (_interface && _interface->on_year_received) {
+
+        _interface->on_year_received(openlcb_node, &clock->state);
+
+    }
+
+}
+
+    /**
+     * @brief Updates this clock's local rate and fires the on_rate_received callback.
+     *
+     * @details Algorithm:
+     * -# Find the clock slot for clock_id; if not found, return immediately.
+     * -# Write rate and mark rate.valid = true.
+     * -# Reset state.ms_accumulator to 0 so the next minute boundary uses the new
+     *    rate from a clean baseline — matches receive-side _handle_report_rate.
+     * -# Fire on_rate_received on the application interface.
+     *
+     * Without this update path, a producer that broadcasts a rate via
+     * send_report_rate would never advance its own modeled time at the new rate
+     * because loopback self-skip prevents the producer from receiving its own
+     * rate event back through the receive path.
+     *
+     * @verbatim
+     * @param openlcb_node  Pointer to the node owning the clock (passed to callback).
+     * @param clock_id      64-bit event_id_t identifying the clock.
+     * @param rate          12-bit signed fixed-point rate (4 = 1.0x real-time).
+     * @endverbatim
+     */
+void OpenLcbApplicationBroadcastTime_set_local_rate(openlcb_node_t *openlcb_node, event_id_t clock_id, int16_t rate) {
+
+    broadcast_clock_t *clock = _find_clock_by_id(clock_id);
+
+    if (!clock) {
+
+        return;
+
+    }
+
+    clock->state.rate.rate = rate;
+    clock->state.rate.valid = true;
+    clock->state.ms_accumulator = 0;
+
+    if (_interface && _interface->on_rate_received) {
+
+        _interface->on_rate_received(openlcb_node, &clock->state);
+
+    }
+
+}
+
+    /**
+     * @brief Marks this clock running and fires the on_clock_started callback.
+     *
+     * @details Algorithm:
+     * -# Find the clock slot for clock_id; if not found, return immediately.
+     * -# Set state.is_running = true.
+     * -# Reset state.ms_accumulator to 0 so the first post-start minute boundary
+     *    is measured from now — matches receive-side _handle_start.
+     * -# Fire on_clock_started on the application interface.
+     *
+     * @verbatim
+     * @param openlcb_node  Pointer to the node owning the clock (passed to callback).
+     * @param clock_id      64-bit event_id_t identifying the clock.
+     * @endverbatim
+     */
+void OpenLcbApplicationBroadcastTime_set_local_start(openlcb_node_t *openlcb_node, event_id_t clock_id) {
+
+    broadcast_clock_t *clock = _find_clock_by_id(clock_id);
+
+    if (!clock) {
+
+        return;
+
+    }
+
+    clock->state.is_running = true;
+    clock->state.ms_accumulator = 0;
+
+    if (_interface && _interface->on_clock_started) {
+
+        _interface->on_clock_started(openlcb_node, &clock->state);
+
+    }
+
+}
+
+    /**
+     * @brief Marks this clock stopped and fires the on_clock_stopped callback.
+     *
+     * @details Algorithm:
+     * -# Find the clock slot for clock_id; if not found, return immediately.
+     * -# Set state.is_running = false.
+     * -# Fire on_clock_stopped on the application interface.
+     *
+     * @verbatim
+     * @param openlcb_node  Pointer to the node owning the clock (passed to callback).
+     * @param clock_id      64-bit event_id_t identifying the clock.
+     * @endverbatim
+     */
+void OpenLcbApplicationBroadcastTime_set_local_stop(openlcb_node_t *openlcb_node, event_id_t clock_id) {
+
+    broadcast_clock_t *clock = _find_clock_by_id(clock_id);
+
+    if (!clock) {
+
+        return;
+
+    }
+
+    clock->state.is_running = false;
+
+    if (_interface && _interface->on_clock_stopped) {
+
+        _interface->on_clock_stopped(openlcb_node, &clock->state);
+
+    }
 
 }
 
@@ -632,13 +857,19 @@ static void _advance_minute_backward(broadcast_clock_state_t *clock, openlcb_nod
      * @details Algorithm:
      * -# Compute ticks elapsed since last call via subtraction.
      * -# Skip if no time has elapsed (deduplication).
-     * -# For each allocated, running consumer clock with a non-zero rate:
+     * -# For each allocated, running consumer or producer clock with a non-zero rate:
      *    - Compute abs_rate from the signed rate.
      *    - Add 100 * abs_rate * ticks_elapsed to state.ms_accumulator.
      *    - While accumulator >= BROADCAST_TIME_MS_PER_MINUTE_FIXED_POINT (240,000):
      *        - Subtract the threshold from the accumulator.
      *        - Call _advance_minute_forward() or _advance_minute_backward() depending on rate sign.
      *        - Fire the on_time_changed callback.
+     *        - Producer-only: when report_cooldown_ticks has expired, broadcast the
+     *          §6.2 periodic Report Time PCER and reset the cooldown to 600 ticks
+     *          (60 real seconds — one PCER per real minute regardless of fast rate).
+     *        - Producer-only: on midnight crossing (prev_hour == 23, new hour == 0),
+     *          broadcast the §4.10 Date Rollover, then Report Year, then Report Date.
+     * -# For each producer clock, decrement report_cooldown_ticks and sync_delay_ticks.
      * -# For each allocated producer clock with a producer_node:
      *    - Compare previous_run_state with the node's current run_state.
      *    - On transition to RUNSTATE_RUN, auto-set query_reply_pending to trigger
@@ -652,6 +883,99 @@ static void _advance_minute_backward(broadcast_clock_state_t *clock, openlcb_nod
      * @param current_tick  Current value of the global 100ms tick counter.
      * @endverbatim
      */
+    /** @brief Appends one report event ID to a clock's queue; drops it (and counts it) if the queue is full. */
+static void _queue_report(broadcast_clock_t *clock, event_id_t event_id) {
+
+    if (clock->report_queue_count >= BROADCAST_TIME_REPORT_QUEUE_DEPTH) {
+
+        if (clock->report_queue_overflow_count < 0xFF) {
+
+            clock->report_queue_overflow_count++;
+
+        }
+
+        return;
+
+    }
+
+    clock->report_queue[(clock->report_queue_head + clock->report_queue_count) % BROADCAST_TIME_REPORT_QUEUE_DEPTH] = event_id;
+    clock->report_queue_count++;
+
+}
+
+    /**
+     * @brief Queues the requested reports with the clock's current values.
+     *
+     * @details Order: Date Rollover, Time, Year, Date, Rate, so a Date Rollover
+     * always goes out before the new day's Report Time (BroadcastTimeS 6.2).
+     *
+     * @param clock         Producer clock.
+     * @param report_flags  BROADCAST_TIME_REPORT_PENDING_* flags.
+     */
+static void _queue_reports(broadcast_clock_t *clock, uint8_t report_flags) {
+
+    event_id_t clock_id = clock->state.clock_id;
+
+    if (report_flags & BROADCAST_TIME_REPORT_PENDING_DATE_ROLLOVER) {
+
+        _queue_report(clock, ProtocolBroadcastTimeHandler_create_command_event_id(clock_id, BROADCAST_TIME_EVENT_DATE_ROLLOVER));
+
+    }
+
+    if (report_flags & BROADCAST_TIME_REPORT_PENDING_TIME) {
+
+        _queue_report(clock, ProtocolBroadcastTimeHandler_create_time_event_id(clock_id, clock->state.time.hour, clock->state.time.minute, false));
+
+    }
+
+    if (report_flags & BROADCAST_TIME_REPORT_PENDING_YEAR) {
+
+        _queue_report(clock, ProtocolBroadcastTimeHandler_create_year_event_id(clock_id, clock->state.year.year, false));
+
+    }
+
+    if (report_flags & BROADCAST_TIME_REPORT_PENDING_DATE) {
+
+        _queue_report(clock, ProtocolBroadcastTimeHandler_create_date_event_id(clock_id, clock->state.date.month, clock->state.date.day, false));
+
+    }
+
+    if (report_flags & BROADCAST_TIME_REPORT_PENDING_RATE) {
+
+        _queue_report(clock, ProtocolBroadcastTimeHandler_create_rate_event_id(clock_id, clock->state.rate.rate, false));
+
+    }
+
+}
+
+    /**
+     * @brief Sends a clock's queued reports in order from its producer node.
+     *
+     * @details Stops at the first send the transport refuses; that report and
+     * the rest stay queued for the next tick, so nothing is lost and the order
+     * is kept.
+     *
+     * @param clock  Producer clock with a producer node.
+     */
+static void _send_pending_reports(broadcast_clock_t *clock) {
+
+    openlcb_node_t *node = (openlcb_node_t *) clock->producer_node;
+
+    while (clock->report_queue_count > 0) {
+
+        if (!OpenLcbApplication_send_event_pc_report(node, clock->report_queue[clock->report_queue_head])) {
+
+            return;
+
+        }
+
+        clock->report_queue_head = (clock->report_queue_head + 1) % BROADCAST_TIME_REPORT_QUEUE_DEPTH;
+        clock->report_queue_count--;
+
+    }
+
+}
+
 void OpenLcbApplicationBroadcastTime_100ms_time_tick(uint8_t current_tick) {
 
     uint8_t ticks_elapsed = (uint8_t)(current_tick - _last_bcast_tick);
@@ -671,6 +995,25 @@ void OpenLcbApplicationBroadcastTime_100ms_time_tick(uint8_t current_tick) {
         if (!clock->is_allocated) {
 
             continue;
+
+        }
+
+        // --- Producer: Report Year / Report Date three seconds after a Date Rollover ---
+        // (counted before this tick's time advance, so a rollover in this tick
+        // starts its full delay on the next tick)
+
+        if (clock->is_producer && clock->rollover_report_ticks > 0) {
+
+            if (ticks_elapsed >= clock->rollover_report_ticks) {
+
+                clock->rollover_report_ticks = 0;
+                _queue_reports(clock, BROADCAST_TIME_REPORT_PENDING_YEAR | BROADCAST_TIME_REPORT_PENDING_DATE);
+
+            } else {
+
+                clock->rollover_report_ticks -= ticks_elapsed;
+
+            }
 
         }
 
@@ -712,27 +1055,23 @@ void OpenLcbApplicationBroadcastTime_100ms_time_tick(uint8_t current_tick) {
 
                     if (clock->is_producer && clock->producer_node) {
 
-                        openlcb_node_t *node = (openlcb_node_t *)clock->producer_node;
+                        // Rollover through 00:00 in either direction (BroadcastTimeS 6.2):
+                        // Date Rollover first, before this minute's Report Time, and
+                        // Report Year / Report Date three real seconds later.
+                        if ((rate > 0 && prev_hour == 23 && clock->state.time.hour == 0) ||
+                                (rate < 0 && prev_hour == 0 && clock->state.time.hour == 23)) {
+
+                            _queue_reports(clock, BROADCAST_TIME_REPORT_PENDING_DATE_ROLLOVER);
+                            clock->rollover_report_ticks = BROADCAST_TIME_ROLLOVER_REPORT_DELAY_TICKS;
+
+                        }
 
                         // Periodic Report Time PCER (rate-limited to once per 60 real seconds)
                         if (clock->report_cooldown_ticks == 0) {
 
-                            OpenLcbApplicationBroadcastTime_send_report_time(
-                                node, clock->state.clock_id,
-                                clock->state.time.hour, clock->state.time.minute);
+                            _queue_reports(clock, BROADCAST_TIME_REPORT_PENDING_TIME);
 
                             clock->report_cooldown_ticks = 600;  // 60 seconds
-
-                        }
-
-                        // Rollover detection: hour went from 23 to 0
-                        if (prev_hour == 23 && clock->state.time.hour == 0) {
-
-                            OpenLcbApplicationBroadcastTime_send_date_rollover(node, clock->state.clock_id);
-                            OpenLcbApplicationBroadcastTime_send_report_year(
-                                node, clock->state.clock_id, clock->state.year.year);
-                            OpenLcbApplicationBroadcastTime_send_report_date(
-                                node, clock->state.clock_id, clock->state.date.month, clock->state.date.day);
 
                         }
 
@@ -741,6 +1080,14 @@ void OpenLcbApplicationBroadcastTime_100ms_time_tick(uint8_t current_tick) {
                 }
 
             }
+
+        }
+
+        // --- Producer: send queued reports, keeping any the transport refused ---
+
+        if (clock->is_producer && clock->producer_node && clock->report_queue_count > 0) {
+
+            _send_pending_reports(clock);
 
         }
 
@@ -1426,6 +1773,39 @@ void OpenLcbApplicationBroadcastTime_trigger_query_reply(event_id_t clock_id) {
 
 }
 
+    /** @brief Returns the node a clock was set up on: its producer node, else its consumer node, else NULL. */
+openlcb_node_t *OpenLcbApplicationBroadcastTime_get_clock_node(event_id_t clock_id) {
+
+    broadcast_clock_t *clock = _find_clock_by_id(clock_id);
+
+    if (!clock) {
+
+        return NULL;
+
+    }
+
+    if (clock->is_producer && clock->producer_node) {
+
+        return (openlcb_node_t *) clock->producer_node;
+
+    }
+
+    return (openlcb_node_t *) clock->consumer_node;
+
+}
+
+    /** @brief Queues reports for a producer clock with its current values; sent on the 100ms tick (see header). */
+void OpenLcbApplicationBroadcastTime_request_report(event_id_t clock_id, uint8_t report_flags) {
+
+    broadcast_clock_t *clock = _find_clock_by_id(clock_id);
+
+    if (clock && clock->is_producer) {
+
+        _queue_reports(clock, report_flags);
+
+    }
+
+}
 
     /**
      * @brief Starts or resets the 3-second sync delay timer for a producer clock.

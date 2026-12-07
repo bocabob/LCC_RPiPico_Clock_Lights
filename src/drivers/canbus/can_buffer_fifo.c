@@ -40,10 +40,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
-#include <stdio.h> // printf
 
 #include "can_types.h"
 #include "can_buffer_store.h"
+
+#ifdef OPENLCB_COMPILE_CAN
 
 /** @brief Internal circular buffer for queuing @ref can_msg_t pointers. */
 typedef struct {
@@ -171,3 +172,5 @@ uint16_t CanBufferFifo_get_allocated_count(void) {
     }
 
 }
+
+#endif /* OPENLCB_COMPILE_CAN */

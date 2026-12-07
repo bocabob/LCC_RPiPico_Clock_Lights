@@ -42,7 +42,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
-#include <stdio.h> // printf
 
 #include "can_types.h"
 #include "../../openlcb/openlcb_types.h"
@@ -54,6 +53,8 @@
 #include "can_utilities.h"
 #include "../../openlcb/openlcb_defines.h"
 #endif
+
+#ifdef OPENLCB_COMPILE_CAN
 
 
 /** @brief Saved pointer to the dependency-injected transmit interface. */
@@ -293,3 +294,5 @@ bool CanTxStatemachine_send_can_message(can_msg_t *can_msg) {
     return _interface->handle_can_frame(can_msg);
 
 }
+
+#endif /* OPENLCB_COMPILE_CAN */

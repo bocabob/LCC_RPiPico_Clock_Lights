@@ -34,7 +34,7 @@
  * before making any other call in this module.
  *
  * @author Jim Kueneman
- * @date 28 Feb 2026
+ * @date 28 Apr 2026
  */
 
 // This is a guard condition so that contents of this file are not included
@@ -213,7 +213,7 @@ extern "C" {
          *
          * @param openlcb_node    Pointer to the @ref openlcb_node_t receiving the registration.
          * @param event_id_base   Base @ref event_id_t of the range.
-         * @param range_size      Number of consecutive event IDs in the range (@ref event_range_count_enum).
+         * @param range_size      Exponent N from @ref event_range_count_enum; range covers 2^N consecutive event IDs.
          *
          * @return true if registered successfully, false if the range array is full.
          *
@@ -229,7 +229,7 @@ extern "C" {
          *
          * @param openlcb_node    Pointer to the @ref openlcb_node_t receiving the registration.
          * @param event_id_base   Base @ref event_id_t of the range.
-         * @param range_size      Number of consecutive event IDs in the range (@ref event_range_count_enum).
+         * @param range_size      Exponent N from @ref event_range_count_enum; range covers 2^N consecutive event IDs.
          *
          * @return true if registered successfully, false if the range array is full.
          *
@@ -254,6 +254,28 @@ extern "C" {
          * @warning Returns false if OpenLcbApplication_initialize() was not called first.
          */
     extern bool OpenLcbApplication_send_event_pc_report(openlcb_node_t *openlcb_node, event_id_t event_id);
+
+        /**
+         * @brief Sends a Producer/Consumer Event Report with payload.
+         *
+         * @details Builds a global PCER-with-payload message (MTI 0x0F14): the event ID
+         * followed by @p payload_count bytes of @p payload, and queues it via the
+         * send_openlcb_msg callback. On CAN it goes out as FIRST/MIDDLE/LAST frames
+         * (CAN-MTIs 0x0F16/0x0F15/0x0F14). The whole message, event ID included, can be
+         * at most LEN_EVENT_PAYLOAD bytes -- the most a receiver built on this library
+         * reassembles.
+         *
+         * @param openlcb_node   Pointer to the sending @ref openlcb_node_t.
+         * @param event_id       64-bit @ref event_id_t to report.
+         * @param payload        Bytes that follow the event ID.
+         * @param payload_count  How many, 1 to LEN_EVENT_PAYLOAD - 8.
+         *
+         * @return true if queued successfully; false if the transmit buffer is full, the
+         *         callback is NULL, or @p payload_count is 0 or too large.
+         *
+         * @warning NULL pointer causes a crash on the node — no NULL check is performed.
+         */
+    extern bool OpenLcbApplication_send_event_pc_report_with_payload(openlcb_node_t *openlcb_node, event_id_t event_id, const uint8_t *payload, uint16_t payload_count);
 
         /**
          * @brief Sends an event message with an arbitrary MTI.
@@ -309,6 +331,110 @@ extern "C" {
          * @warning Returns false if OpenLcbApplication_initialize() was not called first.
          */
     extern bool OpenLcbApplication_send_initialization_event(openlcb_node_t *openlcb_node);
+
+        /**
+         * @brief Sends an addressed Verify Node ID request to a specific remote alias.
+         *
+         * @details Builds an MTI_VERIFY_NODE_ID_ADDRESSED (0x0488) message targeting
+         * the given destination alias and queues it via the send_openlcb_msg callback.
+         * The remote node replies with a Verified Node ID message; the application
+         * receives that reply through the on_verified_node_id callback registered on
+         * @ref openlcb_config_t.
+         *
+         * Use cases:
+         * - Resolving a remote NodeID after observing a CAN frame whose source alias
+         *   you know but whose 48-bit NodeID is not yet in any local table.
+         * - Confirming a peer is still present and identifying themselves under a
+         *   specific NodeID.
+         *
+         * Verification semantics:
+         * - When @p dest_node_id is non-zero, its 6-byte value is included as the
+         *   message payload.  The remote node MUST compare against its own NodeID
+         *   and reply only on match.
+         * - When @p dest_node_id is zero (NULL_NODE_ID), no payload is included and
+         *   the remote node always replies.
+         *
+         * @param openlcb_node    Pointer to the sending @ref openlcb_node_t.
+         * @param dest_alias      12-bit CAN alias of the remote node to query.
+         * @param dest_node_id    Optional 48-bit @ref node_id_t to verify against; pass
+         *                        0 (NULL_NODE_ID) for unconditional identify.
+         *
+         * @return true if queued successfully, false if the transmit buffer is full or
+         *         the callback is NULL.
+         *
+         * @warning NULL openlcb_node causes a crash — no NULL check is performed.
+         * @warning Returns false if OpenLcbApplication_initialize() was not called first.
+         *
+         * @see OpenLcbApplication_send_verify_node_id_global
+         */
+    extern bool OpenLcbApplication_send_verify_node_id_addressed(openlcb_node_t *openlcb_node, uint16_t dest_alias, node_id_t dest_node_id);
+
+        /**
+         * @brief Sends a global Verify Node ID broadcast asking every node to identify itself.
+         *
+         * @details Builds an MTI_VERIFY_NODE_ID_GLOBAL (0x0490) message and queues it via
+         * the send_openlcb_msg callback.  Every node on the network replies with a
+         * Verified Node ID message; the application receives one event per replier
+         * through the on_verified_node_id callback registered on @ref openlcb_config_t.
+         *
+         * Use cases:
+         * - Bus enumeration at startup: command stations or network monitors learning
+         *   which nodes are currently on the bus.
+         * - Diagnostics: confirming a node count after a topology change.
+         *
+         * @param openlcb_node    Pointer to the sending @ref openlcb_node_t.
+         *
+         * @return true if queued successfully, false if the transmit buffer is full or
+         *         the callback is NULL.
+         *
+         * @warning NULL openlcb_node causes a crash — no NULL check is performed.
+         * @warning Returns false if OpenLcbApplication_initialize() was not called first.
+         * @warning Generates one reply per node on the network — expect bursts of
+         *          incoming Verified Node ID messages on busy buses.
+         *
+         * @see OpenLcbApplication_send_verify_node_id_addressed
+         */
+    extern bool OpenLcbApplication_send_verify_node_id_global(openlcb_node_t *openlcb_node);
+
+        /**
+         * @brief Sends an addressed Simple Node Information request to a specific remote alias.
+         *
+         * @details Builds an MTI_SIMPLE_NODE_INFO_REQUEST (0x0DE8) message targeting
+         * the given destination and queues it via the send_openlcb_msg callback.
+         * The remote node replies with an MTI_SIMPLE_NODE_INFO_REPLY (0x0A08) that
+         * carries the manufacturer and user information strings; the application
+         * receives that reply through the on_snip_reply callback registered on
+         * @ref openlcb_config_t and uses the ProtocolSnip_extract_* helpers to
+         * read individual fields from the reply payload.
+         *
+         * Per SimpleNodeInformationS §4.1 the request payload is empty — the
+         * destination is encoded only in the addressed-frame header.
+         *
+         * Use cases:
+         * - Throttle resolving a human-readable name for a search hit before
+         *   displaying it in the roster.
+         * - Network browser populating a node list.
+         *
+         * Per SimpleNodeInformationS §6.2 the requesting node must wait for the
+         * entire reply to arrive before sending another request to the same
+         * destination.  This module does not enforce that constraint — the
+         * application is responsible for serializing requests per destination.
+         *
+         * @param openlcb_node    Pointer to the sending @ref openlcb_node_t.
+         * @param dest_alias      12-bit CAN alias of the remote node to query.
+         * @param dest_node_id    48-bit @ref node_id_t of the remote node, or 0
+         *                        (NULL_NODE_ID) if not yet resolved.
+         *
+         * @return true if queued successfully, false if the transmit buffer is full or
+         *         the callback is NULL.
+         *
+         * @warning NULL openlcb_node causes a crash — no NULL check is performed.
+         * @warning Returns false if OpenLcbApplication_initialize() was not called first.
+         *
+         * @see ProtocolSnip_extract_user_name
+         * @see ProtocolSnip_extract_name
+         */
+    extern bool OpenLcbApplication_send_simple_node_info_request(openlcb_node_t *openlcb_node, uint16_t dest_alias, node_id_t dest_node_id);
 
         /**
          * @brief Reads bytes from the node's configuration memory via the application callback.

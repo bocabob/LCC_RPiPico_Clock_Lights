@@ -63,16 +63,16 @@ extern "C" {
         /** @brief REQUIRED. Allocate an OpenLCB buffer for message assembly. Typical: OpenLcbBufferStore_allocate_buffer. */
         openlcb_msg_t *(*openlcb_buffer_store_allocate_buffer)(payload_type_enum payload_type);
 
-        /** @brief REQUIRED. Find an @ref alias_mapping_t by 12-bit alias. Typical: AliasMappings_find_mapping_by_alias. */
+        /** @brief REQUIRED. Find an @ref alias_mapping_t by 12-bit alias. Typical: InternalNodeAliasTable_find_mapping_by_alias. */
         alias_mapping_t *(*alias_mapping_find_mapping_by_alias)(uint16_t alias);
 
-        /** @brief REQUIRED. Find an @ref alias_mapping_t by 48-bit @ref node_id_t. Typical: AliasMappings_find_mapping_by_node_id. */
+        /** @brief REQUIRED. Find an @ref alias_mapping_t by 48-bit @ref node_id_t. Typical: InternalNodeAliasTable_find_mapping_by_node_id. */
         alias_mapping_t *(*alias_mapping_find_mapping_by_node_id)(node_id_t node_id);
 
-        /** @brief REQUIRED. Return pointer to the full @ref alias_mapping_info_t table. Typical: AliasMappings_get_alias_mapping_info. */
+        /** @brief REQUIRED. Return pointer to the full @ref alias_mapping_info_t table. Typical: InternalNodeAliasTable_get_alias_mapping_info. */
         alias_mapping_info_t *(*alias_mapping_get_alias_mapping_info)(void);
 
-        /** @brief REQUIRED. Set the global duplicate-alias flag. Typical: AliasMappings_set_has_duplicate_alias_flag. */
+        /** @brief REQUIRED. Set the global duplicate-alias flag. Typical: InternalNodeAliasTable_set_has_duplicate_alias_flag. */
         void (*alias_mapping_set_has_duplicate_alias_flag)(void);
 
         /** @brief Returns the current global 100ms tick. Used to stamp incoming buffers.  Optional. */
@@ -121,6 +121,17 @@ extern "C" {
          * @note Typical: AliasMappingListener_flush_aliases.
          */
         void (*listener_flush_aliases)(void);
+
+        /**
+         * @brief OPTIONAL. Find a registered listener by its resolved alias.
+         *
+         * @details Used to fill in the source Node ID of an incoming
+         * message whose sender is a registered train listener, so the train's listener
+         * forwarding can skip the sender.  NULL = feature not linked in.
+         *
+         * @note Typical: AliasMappingListener_find_by_alias.
+         */
+        listener_alias_entry_t *(*listener_find_by_alias)(uint16_t alias);
 
     } interface_can_rx_message_handler_t;
 

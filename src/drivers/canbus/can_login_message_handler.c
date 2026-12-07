@@ -40,10 +40,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
-#include <stdio.h> // printf
 
 #include "can_types.h"
 #include "can_utilities.h"
+
+#ifdef OPENLCB_COMPILE_CAN
 
 
 /** @brief Saved pointer to the dependency-injected login message handler interface. */
@@ -156,9 +157,7 @@ void CanLoginMessageHandler_state_generate_alias(can_statemachine_info_t *can_st
 
     can_statemachine_info->openlcb_node->alias = _generate_alias(can_statemachine_info->openlcb_node->seed);
 
-    while ((can_statemachine_info->openlcb_node->alias == 0) ||
-            (_interface->alias_mapping_find_mapping_by_alias(
-                can_statemachine_info->openlcb_node->alias) != (void*) 0)) {
+    while ((can_statemachine_info->openlcb_node->alias == 0) || (_interface->alias_mapping_find_mapping_by_alias(can_statemachine_info->openlcb_node->alias) != (void*) 0)) {
 
         can_statemachine_info->openlcb_node->seed = _generate_seed(can_statemachine_info->openlcb_node->seed);
         can_statemachine_info->openlcb_node->alias = _generate_alias(can_statemachine_info->openlcb_node->seed);
@@ -261,3 +260,5 @@ void CanLoginMessageHandler_state_load_amd(can_statemachine_info_t *can_statemac
     can_statemachine_info->openlcb_node->state.run_state = RUNSTATE_LOAD_INITIALIZATION_COMPLETE;
 
 }
+
+#endif /* OPENLCB_COMPILE_CAN */

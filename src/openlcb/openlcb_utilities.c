@@ -41,7 +41,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
-#include <stdio.h>
 
 #include "openlcb_defines.h"
 #include "openlcb_types.h"
@@ -324,22 +323,14 @@ uint8_t OpenLcbUtilities_extract_byte_from_openlcb_payload(openlcb_msg_t *openlc
     /** @brief Extracts a 16-bit word (big-endian) from payload at the given offset. */
 uint16_t OpenLcbUtilities_extract_word_from_openlcb_payload(openlcb_msg_t *openlcb_msg, uint16_t offset) {
 
-    return (
-            ((uint16_t) * openlcb_msg->payload[0 + offset] << 8) |
-            ((uint16_t) * openlcb_msg->payload[1 + offset])
-            );
+    return (((uint16_t) * openlcb_msg->payload[0 + offset] << 8) | ((uint16_t) * openlcb_msg->payload[1 + offset]));
 
 }
 
     /** @brief Extracts a 32-bit doubleword (big-endian) from payload at the given offset. */
 uint32_t OpenLcbUtilities_extract_dword_from_openlcb_payload(openlcb_msg_t *openlcb_msg, uint16_t offset) {
 
-    return (
-            ((uint32_t) * openlcb_msg->payload[0 + offset] << 24) |
-            ((uint32_t) * openlcb_msg->payload[1 + offset] << 16) |
-            ((uint32_t) * openlcb_msg->payload[2 + offset] << 8) |
-            ((uint32_t) * openlcb_msg->payload[3 + offset])
-            );
+    return (((uint32_t) * openlcb_msg->payload[0 + offset] << 24) | ((uint32_t) * openlcb_msg->payload[1 + offset] << 16) | ((uint32_t) * openlcb_msg->payload[2 + offset] << 8) | ((uint32_t) * openlcb_msg->payload[3 + offset]));
 
 }
 
@@ -460,10 +451,7 @@ node_id_t OpenLcbUtilities_extract_node_id_from_config_mem_buffer(configuration_
     /** @brief Extracts a 16-bit word from a config memory buffer at the given index. */
 uint16_t OpenLcbUtilities_extract_word_from_config_mem_buffer(configuration_memory_buffer_t *buffer, uint8_t index) {
 
-    return (
-            ((uint16_t) (*buffer)[0 + index] << 8) |
-            ((uint16_t) (*buffer)[1 + index])
-            );
+    return (((uint16_t) (*buffer)[0 + index] << 8) | ((uint16_t) (*buffer)[1 + index]));
 
 }
 
@@ -524,20 +512,14 @@ void OpenLcbUtilities_load_config_mem_reply_write_ok_message_header(openlcb_stat
             statemachine_info->incoming_msg_info.msg_ptr->source_id,
             MTI_DATAGRAM);
 
-    OpenLcbUtilities_copy_byte_to_openlcb_payload(
-            statemachine_info->outgoing_msg_info.msg_ptr,
-            CONFIG_MEM_CONFIGURATION,
-            0);
+    OpenLcbUtilities_copy_byte_to_openlcb_payload(statemachine_info->outgoing_msg_info.msg_ptr, CONFIG_MEM_CONFIGURATION, 0);
 
     OpenLcbUtilities_copy_byte_to_openlcb_payload(
             statemachine_info->outgoing_msg_info.msg_ptr,
     *statemachine_info->incoming_msg_info.msg_ptr->payload[1] + CONFIG_MEM_REPLY_OK_OFFSET,
             1);
 
-    OpenLcbUtilities_copy_dword_to_openlcb_payload(
-            statemachine_info->outgoing_msg_info.msg_ptr,
-            config_mem_write_request_info->address,
-            2);
+    OpenLcbUtilities_copy_dword_to_openlcb_payload(statemachine_info->outgoing_msg_info.msg_ptr, config_mem_write_request_info->address, 2);
 
     if (config_mem_write_request_info->encoding == ADDRESS_SPACE_IN_BYTE_6) {
 
@@ -571,20 +553,14 @@ void OpenLcbUtilities_load_config_mem_reply_write_fail_message_header(openlcb_st
             statemachine_info->incoming_msg_info.msg_ptr->source_id,
             MTI_DATAGRAM);
 
-    OpenLcbUtilities_copy_byte_to_openlcb_payload(
-            statemachine_info->outgoing_msg_info.msg_ptr,
-            CONFIG_MEM_CONFIGURATION,
-            0);
+    OpenLcbUtilities_copy_byte_to_openlcb_payload(statemachine_info->outgoing_msg_info.msg_ptr, CONFIG_MEM_CONFIGURATION, 0);
 
     OpenLcbUtilities_copy_byte_to_openlcb_payload(
             statemachine_info->outgoing_msg_info.msg_ptr,
     *statemachine_info->incoming_msg_info.msg_ptr->payload[1] + CONFIG_MEM_REPLY_FAIL_OFFSET,
             1);
 
-    OpenLcbUtilities_copy_dword_to_openlcb_payload(
-            statemachine_info->outgoing_msg_info.msg_ptr,
-            config_mem_write_request_info->address,
-            2);
+    OpenLcbUtilities_copy_dword_to_openlcb_payload(statemachine_info->outgoing_msg_info.msg_ptr, config_mem_write_request_info->address, 2);
 
     if (config_mem_write_request_info->encoding == ADDRESS_SPACE_IN_BYTE_6) {
 
@@ -593,17 +569,11 @@ void OpenLcbUtilities_load_config_mem_reply_write_fail_message_header(openlcb_st
     *statemachine_info->incoming_msg_info.msg_ptr->payload[6],
                 6);
 
-        OpenLcbUtilities_copy_word_to_openlcb_payload(
-                statemachine_info->outgoing_msg_info.msg_ptr,
-                error_code,
-                7);
+        OpenLcbUtilities_copy_word_to_openlcb_payload(statemachine_info->outgoing_msg_info.msg_ptr, error_code, 7);
 
     } else {
 
-        OpenLcbUtilities_copy_word_to_openlcb_payload(
-                statemachine_info->outgoing_msg_info.msg_ptr,
-                error_code,
-                6);
+        OpenLcbUtilities_copy_word_to_openlcb_payload(statemachine_info->outgoing_msg_info.msg_ptr, error_code, 6);
 
     }
 
@@ -628,20 +598,14 @@ void OpenLcbUtilities_load_config_mem_reply_read_ok_message_header(openlcb_state
             statemachine_info->incoming_msg_info.msg_ptr->source_id,
             MTI_DATAGRAM);
 
-    OpenLcbUtilities_copy_byte_to_openlcb_payload(
-            statemachine_info->outgoing_msg_info.msg_ptr,
-            CONFIG_MEM_CONFIGURATION,
-            0);
+    OpenLcbUtilities_copy_byte_to_openlcb_payload(statemachine_info->outgoing_msg_info.msg_ptr, CONFIG_MEM_CONFIGURATION, 0);
 
     OpenLcbUtilities_copy_byte_to_openlcb_payload(
             statemachine_info->outgoing_msg_info.msg_ptr,
     *statemachine_info->incoming_msg_info.msg_ptr->payload[1] + CONFIG_MEM_REPLY_OK_OFFSET,
             1);
 
-    OpenLcbUtilities_copy_dword_to_openlcb_payload(
-            statemachine_info->outgoing_msg_info.msg_ptr,
-            config_mem_read_request_info->address,
-            2);
+    OpenLcbUtilities_copy_dword_to_openlcb_payload(statemachine_info->outgoing_msg_info.msg_ptr, config_mem_read_request_info->address, 2);
 
     if (config_mem_read_request_info->encoding == ADDRESS_SPACE_IN_BYTE_6) {
 
@@ -675,20 +639,14 @@ void OpenLcbUtilities_load_config_mem_reply_read_fail_message_header(openlcb_sta
             statemachine_info->incoming_msg_info.msg_ptr->source_id,
             MTI_DATAGRAM);
 
-    OpenLcbUtilities_copy_byte_to_openlcb_payload(
-            statemachine_info->outgoing_msg_info.msg_ptr,
-            CONFIG_MEM_CONFIGURATION,
-            0);
+    OpenLcbUtilities_copy_byte_to_openlcb_payload(statemachine_info->outgoing_msg_info.msg_ptr, CONFIG_MEM_CONFIGURATION, 0);
 
     OpenLcbUtilities_copy_byte_to_openlcb_payload(
             statemachine_info->outgoing_msg_info.msg_ptr,
     *statemachine_info->incoming_msg_info.msg_ptr->payload[1] + CONFIG_MEM_REPLY_FAIL_OFFSET,
             1);
 
-    OpenLcbUtilities_copy_dword_to_openlcb_payload(
-            statemachine_info->outgoing_msg_info.msg_ptr,
-            config_mem_read_request_info->address,
-            2);
+    OpenLcbUtilities_copy_dword_to_openlcb_payload(statemachine_info->outgoing_msg_info.msg_ptr, config_mem_read_request_info->address, 2);
 
     if (config_mem_read_request_info->encoding == ADDRESS_SPACE_IN_BYTE_6) {
 
@@ -699,10 +657,7 @@ void OpenLcbUtilities_load_config_mem_reply_read_fail_message_header(openlcb_sta
 
     }
 
-    OpenLcbUtilities_copy_word_to_openlcb_payload(
-            statemachine_info->outgoing_msg_info.msg_ptr,
-            error_code,
-            config_mem_read_request_info->data_start);
+    OpenLcbUtilities_copy_word_to_openlcb_payload(statemachine_info->outgoing_msg_info.msg_ptr, error_code, config_mem_read_request_info->data_start);
 
 }
 
@@ -719,7 +674,8 @@ void OpenLcbUtilities_load_config_mem_reply_read_fail_message_header(openlcb_sta
 
          range = &openlcb_node->consumers.range_list[i];
          event_id_t start_event = range->start_base;
-         event_id_t end_event = range->start_base + range->event_count;
+         event_id_t span = (range->event_count == 0) ? 1ULL : (1ULL << range->event_count);
+         event_id_t end_event = range->start_base + span - 1ULL;
 
          if ((event_id >= start_event) && (event_id <= end_event)) {
 
@@ -741,7 +697,8 @@ void OpenLcbUtilities_load_config_mem_reply_read_fail_message_header(openlcb_sta
 
          range = &openlcb_node->producers.range_list[i];
          event_id_t start_event = range->start_base;
-         event_id_t end_event = range->start_base + range->event_count;
+         event_id_t span = (range->event_count == 0) ? 1ULL : (1ULL << range->event_count);
+         event_id_t end_event = range->start_base + span - 1ULL;
 
          if ((event_id >= start_event) && (event_id <= end_event)) {
 
@@ -754,19 +711,25 @@ void OpenLcbUtilities_load_config_mem_reply_read_fail_message_header(openlcb_sta
      return false;
  }
 
-    /** @brief Generates a masked Event ID covering a range of consecutive events. */
+    /** @brief Generates a masked Event ID covering a range of 2^count consecutive events.
+     *
+     * @details count is the exponent N from event_range_count_enum (0..32).
+     * For N == 0 the mask is 0 and the result equals base_event_id (single event).
+     *
+     * A receiver finds the range's size from the run of identical low-order bits
+     * (Event Transport TN), so the low N bits are filled with the opposite of
+     * bit N of the base: 1s if bit N is 0, 0s if it is 1. Filling with 1s when
+     * bit N is 1 would extend the run and announce a larger range. */
  event_id_t OpenLcbUtilities_generate_event_range_id(event_id_t base_event_id, event_range_count_enum count) {
 
-     uint32_t bitsNeeded = 0;
-     uint32_t temp = count - 1;
-     while (temp > 0) {
+     event_id_t mask = (count == 0) ? 0ULL : ((1ULL << count) - 1ULL);
 
-         bitsNeeded++;
-         temp >>= 1;
+     if (base_event_id & (1ULL << count)) {
+
+         return base_event_id & ~mask;
 
      }
 
-     event_id_t mask = (1ULL << bitsNeeded) - 1;
      event_id_t rangeEventID = (base_event_id & ~mask) | mask;
 
      return rangeEventID;

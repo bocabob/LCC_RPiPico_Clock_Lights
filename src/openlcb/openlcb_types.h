@@ -35,7 +35,7 @@
  * time — there is no dynamic allocation at runtime.
  *
  * @author Jim Kueneman
- * @date 18 Mar 2026
+ * @date 23 Apr 2026
  */
 
 // This is a guard condition so that contents of this file are not included
@@ -78,6 +78,20 @@
   //   directory where openlcb_user_config.h is located.
   // =========================================================================
   #include "openlcb_user_config.h"
+#endif
+
+// =============================================================================
+// Transport selection validation (must run immediately after openlcb_user_config.h
+// so that every header including openlcb_types.h sees the resolved flag)
+// =============================================================================
+
+#if defined(OPENLCB_COMPILE_CAN) && defined(OPENLCB_COMPILE_TCP)
+#error "Only one transport can be active at a time. Define OPENLCB_COMPILE_CAN or OPENLCB_COMPILE_TCP, not both."
+#endif
+
+#if !defined(OPENLCB_COMPILE_CAN) && !defined(OPENLCB_COMPILE_TCP)
+#warning "No transport selected. Defaulting to CAN. Add #define OPENLCB_COMPILE_CAN to your openlcb_user_config.h to silence this warning."
+#define OPENLCB_COMPILE_CAN
 #endif
 
 #ifdef __cplusplus
@@ -130,20 +144,30 @@ extern "C" {
 #define USER_DEFINED_STREAM_BUFFER_LEN               256
 #endif
 
-    /** @brief Maximum concurrent active streams across all nodes */
-#ifndef USER_DEFINED_MAX_CONCURRENT_ACTIVE_STREAMS
-#define USER_DEFINED_MAX_CONCURRENT_ACTIVE_STREAMS   1
-#endif
-#if USER_DEFINED_MAX_CONCURRENT_ACTIVE_STREAMS < 1
-#error "USER_DEFINED_MAX_CONCURRENT_ACTIVE_STREAMS must be >= 1 to avoid a zero-length array"
-#endif
-
     /** @brief Maximum number of virtual nodes that can be allocated */
 #ifndef USER_DEFINED_NODE_BUFFER_DEPTH
 #error "USER_DEFINED_NODE_BUFFER_DEPTH must be defined in openlcb_user_config.h"
 #endif
 #if USER_DEFINED_NODE_BUFFER_DEPTH < 1
 #error "USER_DEFINED_NODE_BUFFER_DEPTH must be >= 1 to avoid a zero-length array"
+#endif
+
+    /**
+     * @brief Maximum concurrent active streams across all nodes on the device.
+     *
+     * @details The stream table is shared by every node, and a stream between two
+     * nodes on the same device uses one entry for each end.  When not set, a
+     * device with more than one node gets 2 (one local stream), otherwise 1.
+     */
+#ifndef USER_DEFINED_MAX_CONCURRENT_ACTIVE_STREAMS
+#if USER_DEFINED_NODE_BUFFER_DEPTH > 1
+#define USER_DEFINED_MAX_CONCURRENT_ACTIVE_STREAMS   2
+#else
+#define USER_DEFINED_MAX_CONCURRENT_ACTIVE_STREAMS   1
+#endif
+#endif
+#if USER_DEFINED_MAX_CONCURRENT_ACTIVE_STREAMS < 1
+#error "USER_DEFINED_MAX_CONCURRENT_ACTIVE_STREAMS must be >= 1 to avoid a zero-length array"
 #endif
 
 
@@ -321,25 +345,48 @@ extern "C" {
 
     } space_encoding_enum;
 
-        /** @brief Power-of-two event range sizes for range-identified events. */
+        /** @brief Power-of-two event range sizes for range-identified events.
+         *
+         * Each enumerator's numeric value is the exponent N in 2^N events
+         * covered by the range (0..32).  The actual event count is computed
+         * as (1ULL << N) where needed.  Storing the exponent rather than the
+         * count lets a single int-sized enumerator cover ranges up to 2^32
+         * (required by Train Search) without overflowing int. */
     typedef enum {
 
         EVENT_RANGE_COUNT_1 = 0,
-        EVENT_RANGE_COUNT_2 = 2,
-        EVENT_RANGE_COUNT_4 = 4,
-        EVENT_RANGE_COUNT_8 = 8,
-        EVENT_RANGE_COUNT_16 = 16,
-        EVENT_RANGE_COUNT_32 = 32,
-        EVENT_RANGE_COUNT_64 = 64,
-        EVENT_RANGE_COUNT_128 = 128,
-        EVENT_RANGE_COUNT_256 = 256,
-        EVENT_RANGE_COUNT_512 = 512,
-        EVENT_RANGE_COUNT_1024 = 1024,
-        EVENT_RANGE_COUNT_2048 = 2048,
-        EVENT_RANGE_COUNT_4096 = 4096,
-        EVENT_RANGE_COUNT_8192 = 8192,
-        EVENT_RANGE_COUNT_16384 = 16384,
-        EVENT_RANGE_COUNT_32768 = 32768
+        EVENT_RANGE_COUNT_2 = 1,
+        EVENT_RANGE_COUNT_4 = 2,
+        EVENT_RANGE_COUNT_8 = 3,
+        EVENT_RANGE_COUNT_16 = 4,
+        EVENT_RANGE_COUNT_32 = 5,
+        EVENT_RANGE_COUNT_64 = 6,
+        EVENT_RANGE_COUNT_128 = 7,
+        EVENT_RANGE_COUNT_256 = 8,
+        EVENT_RANGE_COUNT_512 = 9,
+        EVENT_RANGE_COUNT_1024 = 10,
+        EVENT_RANGE_COUNT_2048 = 11,
+        EVENT_RANGE_COUNT_4096 = 12,
+        EVENT_RANGE_COUNT_8192 = 13,
+        EVENT_RANGE_COUNT_16384 = 14,
+        EVENT_RANGE_COUNT_32768 = 15,
+        EVENT_RANGE_COUNT_65536 = 16,
+        EVENT_RANGE_COUNT_131072 = 17,
+        EVENT_RANGE_COUNT_262144 = 18,
+        EVENT_RANGE_COUNT_524288 = 19,
+        EVENT_RANGE_COUNT_1048576 = 20,
+        EVENT_RANGE_COUNT_2097152 = 21,
+        EVENT_RANGE_COUNT_4194304 = 22,
+        EVENT_RANGE_COUNT_8388608 = 23,
+        EVENT_RANGE_COUNT_16777216 = 24,
+        EVENT_RANGE_COUNT_33554432 = 25,
+        EVENT_RANGE_COUNT_67108864 = 26,
+        EVENT_RANGE_COUNT_134217728 = 27,
+        EVENT_RANGE_COUNT_268435456 = 28,
+        EVENT_RANGE_COUNT_536870912 = 29,
+        EVENT_RANGE_COUNT_1073741824 = 30,
+        EVENT_RANGE_COUNT_2147483648 = 31,
+        EVENT_RANGE_COUNT_4294967296 = 32
 
     } event_range_count_enum;
 
@@ -432,7 +479,7 @@ extern "C" {
     typedef struct {
 
         event_id_t start_base;              /**< Starting Event ID (bottom 16 bits must be 00.00) */
-        event_range_count_enum event_count; /**< Number of consecutive Event IDs in the range */
+        event_range_count_enum event_count; /**< Exponent N: range covers 2^N consecutive Event IDs */
 
     } event_id_range_t;
 
@@ -441,6 +488,20 @@ extern "C" {
 
         /** @brief Event payload data buffer (LEN_EVENT_PAYLOAD bytes). */
     typedef uint8_t event_payload_t[LEN_EVENT_PAYLOAD];
+
+        /**
+         * @brief Identifies the remote node that sent a received message.
+         *
+         * @details Passed by reference to application callbacks that need to
+         * know the sender of an incoming message.  The pointer is only valid
+         * for the duration of the callback.
+         */
+    typedef struct {
+
+        node_id_t source_id;    /**< Source node 48-bit Node ID (0 if not yet resolved) */
+        uint16_t source_alias;  /**< Source node 12-bit CAN alias */
+
+    } source_info_t;
 
         /** @brief Configuration memory read/write operation buffer (64 bytes). */
     typedef uint8_t configuration_memory_buffer_t[LEN_DATAGRAM_MAX_PAYLOAD];
@@ -497,6 +558,9 @@ extern "C" {
 
     } broadcast_clock_state_t;
 
+        /** @brief Reports a producer clock can hold waiting to be sent (one per Set echo, rollover, periodic report). */
+#define BROADCAST_TIME_REPORT_QUEUE_DEPTH 8
+
         /** @brief A clock slot with state and subscription flags. */
     typedef struct {
 
@@ -511,6 +575,12 @@ extern "C" {
         uint16_t report_cooldown_ticks; /**< @brief Cooldown between periodic Report Time events (600 = 60s). */
         uint8_t previous_run_state;     /**< @brief Last-seen producer node run_state for startup sync detection. */
         void *producer_node; /**< @brief Node pointer for sending (set in setup_producer). */
+        void *consumer_node; /**< @brief Node the clock was set up on as a consumer (set in setup_consumer; may be NULL). */
+        event_id_t report_queue[BROADCAST_TIME_REPORT_QUEUE_DEPTH]; /**< @brief Report event IDs waiting to be sent, oldest first. */
+        uint8_t report_queue_head;      /**< @brief Index of the oldest queued report. */
+        uint8_t report_queue_count;     /**< @brief Number of queued reports. */
+        uint8_t report_queue_overflow_count; /**< @brief Reports dropped because the queue was full. */
+        uint8_t rollover_report_ticks;  /**< @brief Countdown to Report Year / Report Date after a Date Rollover (0 = none). */
 
     } broadcast_clock_t;
 
@@ -654,6 +724,7 @@ extern "C" {
         user_address_space_info_t address_space_acdi_user;               /**< Space 0xFB */
         user_address_space_info_t address_space_train_function_definition_info; /**< Space 0xFA */
         user_address_space_info_t address_space_train_function_config_memory;   /**< Space 0xF9 */
+        user_address_space_info_t address_space_dcc_cv;                   /**< Space 0xF8 */
         user_address_space_info_t address_space_firmware;                 /**< Space 0xEF */
         const uint8_t *cdi;   /**< Pointer to CDI XML byte array; NULL when unused */
         const uint8_t *fdi;   /**< Pointer to FDI XML byte array; NULL when unused */
@@ -704,7 +775,7 @@ extern "C" {
         bool initialized : 1;              /**< Node fully initialized */
         bool duplicate_id_detected : 1;     /**< Duplicate Node ID conflict */
         bool openlcb_datagram_ack_sent : 1; /**< Datagram ACK sent, awaiting reply */
-        bool resend_datagram : 1;           /**< Resend last datagram (retry logic) */
+        bool resend_datagram : 1;           /**< last_sent_datagram was rejected with a temporary error and is waiting to be resent */
         bool firmware_upgrade_active : 1;   /**< Firmware upgrade in progress */
 
     } openlcb_node_state_t;
@@ -733,7 +804,8 @@ extern "C" {
         node_id_t controller_node_id;     /**< Active controller (0 if none) */
         uint16_t controller_alias;        /**< CAN alias of active controller (0 if none) */
         uint8_t reserved_node_count;      /**< Reservation count */
-        node_id_t reserved_by_node_id;    /**< Node ID that holds the reservation (0 if none) */
+        node_id_t reserved_by_node_id;    /**< Node ID that holds the reservation (0 if none or not known, e.g. on CAN) */
+        uint16_t reserved_by_alias;       /**< CAN alias that holds the reservation (0 if none or on TCP) */
         uint32_t heartbeat_timeout_s;     /**< Heartbeat deadline in seconds (0 = disabled) */
         uint32_t heartbeat_counter_100ms; /**< Heartbeat countdown in 100ms ticks */
 
@@ -746,6 +818,9 @@ extern "C" {
         uint16_t dcc_address;    /**< DCC address (0 = not set) */
         bool is_long_address;    /**< true = extended (long) DCC address */
         uint8_t speed_steps;     /**< 0=default, 1=14, 2=28, 3=128 */
+
+        uint8_t heartbeat_send_pending : 1;  /**< Heartbeat NOOP needs retry */
+        uint8_t estop_forward_pending : 1;   /**< E-stop listener forwarding in progress */
 
         struct openlcb_node_TAG *owner_node; /**< Back-pointer to owning node */
 
@@ -768,7 +843,7 @@ extern "C" {
         const node_parameters_t *parameters;
         uint16_t timerticks;                    /**< 100ms timer tick counter */
         uint64_t owner_node;                    /**< Node ID that has locked this node */
-        openlcb_msg_t *last_received_datagram;  /**< Saved for reply processing */
+        openlcb_msg_t *last_sent_datagram;  /**< Copy of the last datagram this node sent, kept for resend until OK, permanent reject, retries used up or timeout */
         uint8_t index;                          /**< Index in node array */
         struct train_state_TAG *train_state;    /**< NULL if not a train node */
 

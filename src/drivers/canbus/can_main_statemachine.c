@@ -41,7 +41,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
-#include <stdio.h> // printf
 
 #include "can_types.h"
 #include "can_buffer_store.h"
@@ -56,6 +55,8 @@
 // Note: This include provides access to openlcb_node_t structure for _reset_node()
 // Used when handling duplicate alias errors
 #include "../../openlcb/openlcb_node.h"
+
+#ifdef OPENLCB_COMPILE_CAN
 
 
 
@@ -121,10 +122,10 @@ static void _reset_node(openlcb_node_t *openlcb_node) {
     openlcb_node->state.firmware_upgrade_active = false;
     openlcb_node->state.resend_datagram = false;
     openlcb_node->state.openlcb_datagram_ack_sent = false;
-    if (openlcb_node->last_received_datagram) {
+    if (openlcb_node->last_sent_datagram) {
 
-        OpenLcbBufferStore_free_buffer(openlcb_node->last_received_datagram);
-        openlcb_node->last_received_datagram = NULL;
+        OpenLcbBufferStore_free_buffer(openlcb_node->last_sent_datagram);
+        openlcb_node->last_sent_datagram = NULL;
 
     }
 
@@ -442,9 +443,7 @@ void CanMainStatemachine_send_global_alias_enquiry(void) {
             // Their aliases are already known — no need to wait for AMD off the wire.
             if (_interface->listener_set_alias) {
 
-                _interface->listener_set_alias(
-                        alias_mapping_info->list[i].node_id,
-                        alias_mapping_info->list[i].alias);
+                _interface->listener_set_alias(alias_mapping_info->list[i].node_id, alias_mapping_info->list[i].alias);
 
             }
 
@@ -453,12 +452,8 @@ void CanMainStatemachine_send_global_alias_enquiry(void) {
 
             if (outgoing_can_msg) {
 
-                outgoing_can_msg->identifier = RESERVED_TOP_BIT |
-                        CAN_CONTROL_FRAME_AMD |
-                        alias_mapping_info->list[i].alias;
-                CanUtilities_copy_node_id_to_payload(
-                        outgoing_can_msg,
-                        alias_mapping_info->list[i].node_id, 0);
+                outgoing_can_msg->identifier = RESERVED_TOP_BIT | CAN_CONTROL_FRAME_AMD | alias_mapping_info->list[i].alias;
+                CanUtilities_copy_node_id_to_payload(outgoing_can_msg, alias_mapping_info->list[i].node_id, 0);
                 CanBufferFifo_push(outgoing_can_msg);
 
             }
@@ -535,3 +530,5 @@ void CanMainStatemachine_run(void) {
     }
 
 }
+
+#endif /* OPENLCB_COMPILE_CAN */
