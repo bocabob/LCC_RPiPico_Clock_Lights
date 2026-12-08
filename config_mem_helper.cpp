@@ -21,11 +21,36 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stddef.h>
+#include "cdi_layout.h"
+
+// config_mem_t against CDI.xml (node_backport_plan.md Phase 5, 2026-12-08). cdi_layout.h is generated from
+// CDI.xml (LCC_RPiPico_Common/cdi_to_c_array.py --layout): each segment's member must start and end where
+// the CDI's segment does, the attributes each where the CDI puts them, and the status arrays (this node's
+// own, not in the CDI) right after the CDI's last segment. A struct that drifts from the CDI, or a CDI.xml
+// changed without regenerating cdi_layout.h and the struct, does not compile.
+#define _CDI_SEGMENT(member, SEG) \
+  static_assert(offsetof(config_mem_t, member) == SEG##_ADDR, #member ": where CDI.xml's segment starts (cdi_layout.h)"); \
+  static_assert(offsetof(config_mem_t, member) + sizeof(((config_mem_t *)0)->member) == SEG##_END, #member ": where CDI.xml's segment ends (cdi_layout.h)")
+#define _CDI_ELEMENT(member, ADDR) \
+  static_assert(offsetof(config_mem_t, member) == ADDR, #member ": where CDI.xml puts it (cdi_layout.h)")
+
+_CDI_SEGMENT(nodeid, CDI_NODE);
+_CDI_SEGMENT(reset_control, CDI_RESET_CONTROL);
+_CDI_SEGMENT(attributes, CDI_ATTRIBUTES);
+_CDI_ELEMENT(attributes.number_of_strings, CDI_ATTRIBUTES_NUMBER_OF_STRINGS_ADDR);
+_CDI_ELEMENT(attributes.maximum_luminosity, CDI_ATTRIBUTES_MAXIMUM_LUMINOSITY_ADDR);
+_CDI_ELEMENT(attributes.full_luminosity_on, CDI_ATTRIBUTES_FULL_LUMINOSITY_ON_ADDR);
+_CDI_ELEMENT(attributes.minimum_luminosity, CDI_ATTRIBUTES_MINIMUM_LUMINOSITY_ADDR);
+_CDI_ELEMENT(attributes.low_luminosity_on, CDI_ATTRIBUTES_LOW_LUMINOSITY_ON_ADDR);
+_CDI_ELEMENT(attributes.effect_cycle_frequency, CDI_ATTRIBUTES_EFFECT_CYCLE_FREQUENCY_ADDR);
+_CDI_SEGMENT(controls, CDI_CONTROLS);
+_CDI_SEGMENT(strings, CDI_STRINGS);
+static_assert(offsetof(config_mem_t, consumer_status) == CDI_SPACE_253_END,
+              "the status arrays (not in the CDI) follow CDI.xml's last segment (cdi_layout.h): an appended setting goes before them");
 
 #if defined(EEPROM_APPENDED_ADDR)
-// offsetof, not STRINGS_ADDR: the generated address defines are 2 bytes short of CDI.xml (node_backport_plan.md Phase 5).
-static_assert(EEPROM_APPENDED_ADDR > offsetof(config_mem_t, strings) && EEPROM_APPENDED_ADDR < sizeof(config_mem_t),
-              "BoardSettings.h's EEPROM_APPENDED_ADDR: where this version's appended elements start, after the strings");
+static_assert(EEPROM_APPENDED_ADDR > CDI_STRINGS_ADDR && EEPROM_APPENDED_ADDR < CDI_SPACE_253_END,
+              "BoardSettings.h's EEPROM_APPENDED_ADDR: where this version's appended settings start, after the strings (cdi_layout.h)");
 #endif
 
 static bool _direct_access = false;
@@ -333,7 +358,7 @@ bool ConfigMemHelper_write(openlcb_node_t *openlcb_node, config_mem_t *config) {
     return false;
   }
 
-  uint32_t address = NODE_ADDR;  // Starting address from #define
+  uint32_t address = CONFIG_START_ADDR;  // Starting address from #define (as ConfigMemHelper_read())
   uint32_t total_size = sizeof(config_mem_t);
   uint32_t bytes_remaining = total_size;
   uint8_t *src = (uint8_t *)config;

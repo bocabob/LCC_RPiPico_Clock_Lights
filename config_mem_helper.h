@@ -22,28 +22,21 @@
 
 // Memory space 253, origin 0x00
 #define CONFIG_START_ADDR 0x00
-// Memory space 253, origin 0x00
-#define NODE_ADDR 0x00
-// Memory space 253, origin 0x7D (125)
-#define RESET_CONTROL_ADDR 0x7D
-// Memory space 253, origin 0x7E (126)
-#define ATTRIBUTES_ADDR 0x7E
-// Memory space 253, origin 0x92 (146)
-#define CONTROLS_ADDR 0x92
-// Memory space 253, origin 0x10A (266)
-#define STRINGS_ADDR 0x10A
+// Each segment's address is in cdi_layout.h, generated from CDI.xml, and config_mem_helper.cpp checks this
+// struct against it. (The addresses generated here before, 2026-12-08, were 2 bytes short of CDI.xml from
+// the Reset Control on: RESET_CONTROL_ADDR 0x7D, STRINGS_ADDR 0x10A, against the CDI's 127 and 268.)
 
 typedef struct{
-  // Memory space 253, origin NODE_ADDR
+  // Memory space 253, origin CDI_NODE_ADDR (cdi_layout.h)
   struct {           
     char node_name[63];
     char node_description[64];
   } nodeid;
-   // Memory space 253, origin RESET_CONTROL_ADDR
+   // Memory space 253, origin CDI_RESET_CONTROL_ADDR
   struct {                             
     uint8_t flag;
   } reset_control;
-  // Memory space 253, origin ATTRIBUTES_ADDR
+  // Memory space 253, origin CDI_ATTRIBUTES_ADDR
   struct {                      
     uint8_t number_of_strings; // Number of NeoPixel strings
     uint8_t maximum_luminosity; // Full luminesence factor
@@ -52,7 +45,7 @@ typedef struct{
     event_id_t low_luminosity_on;
     uint8_t effect_cycle_frequency; // Milliseconds between effect processing
   } attributes;
-  // Memory space 253, origin CONTROLS_ADDR
+  // Memory space 253, origin CDI_CONTROLS_ADDR
   struct {
     struct {  // Group (replicated 6 times)
         event_id_t turn_group_on;
@@ -63,7 +56,7 @@ typedef struct{
         uint8_t off_minute; // Minute of the hour that the group turns off
     } cntrl_group[6];
   } controls;
-  // Memory space 253, origin STRINGS_ADDR
+  // Memory space 253, origin CDI_STRINGS_ADDR
   struct {
     struct {  // String (replicated 4 times)
         char description[21];
