@@ -44,6 +44,7 @@
 #include "openlcb_user_config.h"
 #include "config_mem_helper.h"
 #include "NodeIdentity.h"
+#include "node_firmware.h"
 
 #include "src/pico/rpi_pico_drivers.h"
 #include "src/pico/rpi_pico_can_drivers.h"
@@ -226,7 +227,8 @@ void setup() {
     Serial.println("Using built-in default ID for this boot. Provision a permanent ID with 'N<12-hex-digit-id>' then 'Y' to confirm.");
     node_id = NODE_ID_DEFAULT;
   }
-  OpenLcbUserConfig_node_id = OpenLcbConfig_create_node(node_id, &OpenLcbUserConfig_node_parameters);
+  // The upgrade over LCC is offered only when LittleFS has room for an image (node_firmware.h).
+  OpenLcbUserConfig_node_id = OpenLcbConfig_create_node(node_id, NodeFirmware_node_parameters(&OpenLcbUserConfig_node_parameters));
   // do this after initialization or the I2C will not be initialized
 
   _check_factory_reset_gesture();
@@ -348,6 +350,7 @@ void loop() {
         Serial.println("'m': Toggle Config Mem read/write Logging");
         Serial.println("'t': Display current time");
         Serial.println("'q': Query current time");
+        Serial.println("'f': Firmware: this image's identity and CRC, and the upgrade over LCC");
         Serial.println("'N<12 hex digits>': Provision node identity, e.g. N050101019437 — confirm with 'Y'");
       break;
       case 'e':
@@ -373,6 +376,9 @@ void loop() {
         } else {
           Serial.println("Not Logging Access");
         }
+      break;
+      case 'f':
+        NodeFirmware_print_status();
       break;
       case 'q':
         OpenLcbApplicationBroadcastTime_send_query(OpenLcbUserConfig_node_id, BROADCAST_TIME_ID_DEFAULT_FAST_CLOCK);
@@ -430,6 +436,8 @@ void loop() {
   RPiPicoCanDriver_process_receive();
 
   OpenLcbConfig_run();
+
+  NodeFirmware_run();    // a firmware upgrade's "ready" retry and its 30 s timeout
 
   // Poll the fast clock's actual running state every iteration rather than
   // relying on the time-changed callback — that callback only fires while

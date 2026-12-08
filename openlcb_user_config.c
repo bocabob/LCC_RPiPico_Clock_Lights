@@ -342,10 +342,10 @@ const node_parameters_t OpenLcbUserConfig_node_parameters = {
     .producer_count_autocreate = 0,  // bad idea, likely removing from library
 
     .snip.mfg_version = 4,
-    .snip.name = "Gamble",
-    .snip.model = "Fastclock & Lights",
+    .snip.name = NODE_SNIP_MANUFACTURER,
+    .snip.model = NODE_SNIP_MODEL,
     .snip.hardware_version = BOARD_HARDWARE_VERSION_STR,
-    .snip.software_version = LCC_NODE_STANDARD_REVISION_STR ".1",
+    .snip.software_version = NODE_SOFTWARE_VERSION_STR,
     .snip.user_version = 2,
 
     .protocol_support = (PSI_DATAGRAM |

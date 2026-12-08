@@ -5,6 +5,17 @@
 #ifndef __OPENLCB_USER_CONFIG__
 #define __OPENLCB_USER_CONFIG__
 
+#include "StandardVersion.h"
+
+// SNIP software_version (LCC_NODE_STANDARD.md §7.3): the standard's revision, then this node's patch.
+// Restart the patch at 1 with each new revision; CDI.xml's <softwareVersion> mirrors it.
+#define NODE_SOFTWARE_VERSION_STR  LCC_NODE_STANDARD_REVISION_STR ".1"
+
+// SNIP manufacturer and model: the SNIP block, CDI.xml's <identification> and the firmware image's
+// identity marker (node_firmware.cpp) all say these.
+#define NODE_SNIP_MANUFACTURER     "Gamble"
+#define NODE_SNIP_MODEL            "Fastclock & Lights"
+
 // =============================================================================
 // Feature Flags
 // =============================================================================

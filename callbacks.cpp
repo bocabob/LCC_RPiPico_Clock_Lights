@@ -38,11 +38,9 @@
 #include "src/pico/rpi_pico_drivers.h"
 #include "src/openlcb/openlcb_application_broadcast_time.h"
 #include "ClockDisplay.h"
+#include "node_firmware.h"
 
 #include "Arduino.h"
-
-#include <PicoOTA.h>
-#include <LittleFS.h>
 
 #include <LibPrintf.h>
 
@@ -55,13 +53,8 @@ extern void PixelCallback(uint16_t callin);
 
 static int16_t _100ms_ticks = 0;
 
-static File _image_file;
-static uint32_t _bytes_written = 0;
 static bool _log_messages = false;
-static bool _firmware_image_valid = false;
 static bool _can_transmission_valid = false;
-
-const char _BOOTLOADER_FILENAME[] = "bootloader.bin";
 
 void Callbacks_initialize(void) {
 
@@ -225,101 +218,21 @@ void Callbacks_operations_request_factory_reset(openlcb_statemachine_info_t *sta
   printf("Factory Reset: NodeID = 0x%06llX\n", OpenLcbUtilities_extract_node_id_from_openlcb_payload(statemachine_info->incoming_msg_info.msg_ptr, 0));
 }
 
+// Firmware upgrade over LCC, JMRI's Download Firmware: node_firmware.h (2026-12-07, from the Booster's;
+// LCC_RPiPico_Common/node_backport_plan.md Phase 2).
 void Callbacks_write_firemware(openlcb_statemachine_info_t *statemachine_info, config_mem_write_request_info_t *config_mem_write_request_info, write_result_t write_result) {
 
-  bool success = false;
-
-  if (_image_file) {
-
-    if (_image_file.write(config_mem_write_request_info->write_buffer[0], config_mem_write_request_info->bytes) == config_mem_write_request_info->bytes) {
-
-      _bytes_written = _bytes_written + config_mem_write_request_info->bytes;
-      success = true;
-
-    } else {
-
-      _firmware_image_valid = false;
-
-    }
-
-  }
-
-  Serial.print("Address: ");
-  Serial.println(config_mem_write_request_info->address);
-
-  write_result(statemachine_info, config_mem_write_request_info, success);
-
+  NodeFirmware_write(statemachine_info, config_mem_write_request_info, write_result);
 }
 
 void Callbacks_freeze(openlcb_statemachine_info_t *statemachine_info, config_mem_operations_request_info_t *config_mem_operations_request_info) {
 
-  // Make sure the address space is asking for the Firmware Space
-  if (config_mem_operations_request_info->space_info->address_space == CONFIG_MEM_SPACE_FIRMWARE) {
-
-    Serial.println("Requesting Firmware update");
-    _bytes_written = 0;            // Reset
-    _firmware_image_valid = true;  // Start optomisic
-
-    // Get the file system ready
-    LittleFS.begin();  // Will close in unfreeze
-
-    // Detect if the file exists and delete it if necessary
-    Serial.println("Detected presense of old image file");
-    if (LittleFS.exists(_BOOTLOADER_FILENAME)) {
-      if (LittleFS.remove(_BOOTLOADER_FILENAME)) {
-        Serial.println("Existing firmware image removed");
-      } else {
-        Serial.println("Firmware image does not exist");
-      }
-    }
-
-    // Open the file in "append" mode that will create it if it does not exist
-    Serial.println("Opening/Creating image file");
-    _image_file = LittleFS.open(_BOOTLOADER_FILENAME, "a");  // Will close in unfreeze
-    if (_image_file) {
-      Serial.println("File Successfully Opened");
-    } else {
-      Serial.println("File Failed to Open");
-    }
-
-    // Allows the node to reply that it is in Firmware Updgrade Mode if asked
-    statemachine_info->openlcb_node->state.firmware_upgrade_active = true;
-    // Per the spec tell the configuration tool  we are ready to receive the data
-    while (!OpenLcbApplication_send_initialization_event(statemachine_info->openlcb_node)) {};
-  }
+  NodeFirmware_freeze(statemachine_info, config_mem_operations_request_info);
 }
 
 void Callbacks_unfreeze(openlcb_statemachine_info_t *statemachine_info, config_mem_operations_request_info_t *config_mem_operations_request_info) {
 
-  // Make sure the address space is asking for the Firmware Space
-  if (config_mem_operations_request_info->space_info->address_space == CONFIG_MEM_SPACE_FIRMWARE) {
-
-    // Close the file.
-    _image_file.close();  // Opened in Freeze
-
-    // Only set this as a valid image to install on reboot if we were successful
-    if (_firmware_image_valid) {
-      Serial.print("SUCCESSFUL image write");
-      // Tell the OTA library this is the new firmware image
-      picoOTA.begin();  // Setup for a reflash on reboot
-      picoOTA.addFile(_BOOTLOADER_FILENAME);
-      picoOTA.commit();
-    } else {
-      Serial.print("FAILED image write");
-    }
-
-    // Close the file system
-    LittleFS.end();  // Opened in Freeze
-
-    Serial.println("UnFreeze - Requesting Firmware firmware update complete, reboot");
-
-    // Back to normal PIP replies
-    statemachine_info->openlcb_node->state.firmware_upgrade_active = false;
-
-    Serial.println("Rebooting in 2 seconds...\n");
-    delay(2000);
-    rp2040.reboot();
-  }
+  NodeFirmware_unfreeze(statemachine_info, config_mem_operations_request_info);
 }
 
 bool Callbacks_on_login_complete(openlcb_node_t *openlcb_node) {
