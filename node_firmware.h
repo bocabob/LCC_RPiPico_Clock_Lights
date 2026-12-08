@@ -16,7 +16,7 @@
  *    .elf is refused), with this node's identity. Then it is staged with PicoOTA and the node
  *    reboots; the core's OTA loader flashes it before this firmware runs again.
  *  - The image must carry this family's identity marker for this product and this board:
- *      LCCFW1|Gamble|Fastclock & Lights|board=node-v3.0|chip=pico2|hw=3.0|sw=14.1|built=...
+ *      LCCFW1|Gamble|Fastclock & Lights|board=node-v3.0|chip=pico2|hw=3.0|sw=33.1|built=...
  *    So another node's image, or this node's built for another board, is never flashed. An image
  *    refused, or one that did not arrive whole: nothing is flashed, NodeFirmware_hold(false), and the
  *    node carries on as it was.
