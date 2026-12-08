@@ -111,6 +111,10 @@ static bool       _running = true;          // last-known clock running state
 static int        _lastHour   = 0;          // last time received from LCC
 static int        _lastMinute = 0;
 static bool       _hour12  = false;         // false=24h, true=12h; persisted EEPROM
+// True once tft.init() has succeeded. Until then nothing is drawn: with no display answering,
+// the library's check2dBusy() polls a million times (3-5 s) per drawing call, longer than the
+// hardware watchdog allows a turn of loop() (node_watchdog.h, 3 s).
+static bool       _displayReady = false;
 
 // ===========================================================================
 //  Button geometry
@@ -726,9 +730,10 @@ void setupDisplay() {
 #endif
 
     if (!tft.init()) {
-        Serial.println("LT7381/RA8876 display init failed");
+        Serial.println("LT7381/RA8876 display init failed: the clock is not drawn until the next boot");
         return;
     }
+    _displayReady = true;
     tft.setRotation(ROTATION);
     tft.fillScreen(C_BG);
 
@@ -759,6 +764,7 @@ void setupDisplay() {
 void drawFastClock(int hour, int minute) {
     _lastHour   = hour;
     _lastMinute = minute;
+    if (!_displayReady) return;
     const int dispHour = _hour12 ? _to12h(hour) : hour;
     if      (_style == STYLE_ANALOG)    _drawAnalogFace(dispHour, minute);
     else if (_style == STYLE_NIXIE)     _updateNixie(dispHour, minute);
@@ -775,7 +781,7 @@ void drawFastClock(int hour, int minute) {
 static void _setRunning(bool running) {
     if (running != _running) {
         _running = running;
-        _drawOneButton(2);  // RUN/PAUSE is button index 2
+        if (_displayReady) _drawOneButton(2);  // RUN/PAUSE is button index 2
     }
 }
 
@@ -814,6 +820,7 @@ void updateClockRunningState(bool running) {
 //  Clears the screen and redraws for the new style.
 // ---------------------------------------------------------------------------
 void setClockStyle(ClockStyle s) {
+    if (!_displayReady) return;
     _style = s;
     tft.fillScreen(C_BG);
     _computeButtons();
@@ -863,6 +870,7 @@ static void _requestRunPauseToggle() {
 }
 
 void toggle12HourMode() {
+    if (!_displayReady) return;
     _hour12 = !_hour12;
 
     // Persist to EEPROM
@@ -972,6 +980,7 @@ static bool     _touchPending = false;
 static bool     _touchHandled = false;
 
 void processTouchDisplay() {
+    if (!_displayReady) return;   // the touch panel is part of the display module
     int16_t rawX = 0, rawY = 0;
     bool touched = _xptReadXY(rawX, rawY);
     if (!touched) { _touchPending = false; return; }
