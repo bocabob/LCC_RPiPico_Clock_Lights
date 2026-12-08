@@ -128,6 +128,17 @@
 // Define current version of EEPROM configuration
 #define EEPROM_VERSION 8
 
+// The version before this one, when this one only appended settings at the end of CDI.xml and moved
+// nothing: a chip at that version keeps its configuration, and only the bytes from EEPROM_APPENDED_ADDR
+// on get their defaults (_check_for_nvm_initialization() in the .ino): the appended settings, and the
+// event status arrays after them. Any other version change still writes every default. Set both with
+// the change that appends (EEPROM_APPENDED_ADDR: offsetof(config_mem_t, the first appended setting),
+// which is the CDI address where it starts); remove both with the next change that moves anything.
+// (LCC_RPiPico_Common/node_backport_plan.md Phase 4, from LCC_RPiPico_Booster.)
+// For example, a setting appended after the strings, with EEPROM_VERSION 8 -> 9:
+// #define EEPROM_VERSION_APPENDED_FROM 8
+// #define EEPROM_APPENDED_ADDR         3700   // the strings end at 3700 (CDI.xml: 268 + 4 x 858)
+
 //  Enable debug outputs if required during troubleshooting.
 #define NODE_DEBUG true  // uncomment for debug
 

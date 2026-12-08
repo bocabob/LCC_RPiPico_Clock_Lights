@@ -12,12 +12,21 @@
 #include <LibPrintf.h>
 #include "config_mem_helper.h"
 #include "node_watchdog.h"
+#include "BoardSettings.h"   // EEPROM_APPENDED_ADDR, when this version only appended settings
 #include "openlcb_user_config.h"
 #include "src/openlcb/openlcb_application.h"
 #include "src/pico/rpi_pico_drivers.h"
 #include "src/utilities/mustangpeak_endian_helper.h"
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <stddef.h>
+
+#if defined(EEPROM_APPENDED_ADDR)
+// offsetof, not STRINGS_ADDR: the generated address defines are 2 bytes short of CDI.xml (node_backport_plan.md Phase 5).
+static_assert(EEPROM_APPENDED_ADDR > offsetof(config_mem_t, strings) && EEPROM_APPENDED_ADDR < sizeof(config_mem_t),
+              "BoardSettings.h's EEPROM_APPENDED_ADDR: where this version's appended elements start, after the strings");
+#endif
 
 static bool _direct_access = false;
 
@@ -181,20 +190,27 @@ uint16_t ConfigMemHelper_config_mem_read(openlcb_node_t *openlcb_node, uint32_t 
 
 }
 
-bool ConfigMemHelper_reset_and_write_default(openlcb_node_t *openlcb_node) {
+// Every default, into config. The default event IDs are numbered in this order (node ID << 16, then
+// 0, 1, 2 ...), so a setting appended later takes the numbers after the last one and moves none.
+static void _load_defaults(openlcb_node_t *openlcb_node, config_mem_t *config) {
 
   uint16_t consumer_index = 0;
   uint16_t producer_index = 0;
 
+  _load_defaults_node(openlcb_node, config, &consumer_index, &producer_index);
+  _load_defaults_reset_control(openlcb_node, config, &consumer_index, &producer_index);
+  _load_defaults_attributes(openlcb_node, config, &consumer_index, &producer_index);
+  _load_defaults_controls(openlcb_node, config, &consumer_index, &producer_index);
+  _load_defaults_strings(openlcb_node, config, &consumer_index, &producer_index);
+  _load_defaults_status(openlcb_node, config, &consumer_index, &producer_index);
+}
+
+bool ConfigMemHelper_reset_and_write_default(openlcb_node_t *openlcb_node) {
+
   // Just write this to the NVM don't try to keep the RAM buffer in sync, it is as we want it and just want that image in NVM
   _direct_access = true;
 
-  _load_defaults_node(openlcb_node, &ConfigMemHelper_config_data, &consumer_index, &producer_index);
-  _load_defaults_reset_control(openlcb_node, &ConfigMemHelper_config_data, &consumer_index, &producer_index);
-  _load_defaults_attributes(openlcb_node, &ConfigMemHelper_config_data, &consumer_index, &producer_index);
-  _load_defaults_controls(openlcb_node, &ConfigMemHelper_config_data, &consumer_index, &producer_index);
-  _load_defaults_strings(openlcb_node, &ConfigMemHelper_config_data, &consumer_index, &producer_index);
-  _load_defaults_status(openlcb_node, &ConfigMemHelper_config_data, &consumer_index, &producer_index);
+  _load_defaults(openlcb_node, &ConfigMemHelper_config_data);
 
   if (!ConfigMemHelper_write(openlcb_node, &ConfigMemHelper_config_data)) {
 
@@ -206,6 +222,46 @@ bool ConfigMemHelper_reset_and_write_default(openlcb_node_t *openlcb_node) {
 
   _direct_access = false;
   return true;
+}
+
+// From LCC_RPiPico_Booster's (2026-11-27; LCC_RPiPico_Common/node_backport_plan.md Phase 4). The
+// defaults are built in a copy on the heap (config_mem_t is about 3.7 KB here) and only the bytes from
+// address on are written; the RAM copy is left as it was (setup() reads the NVM into it next).
+bool ConfigMemHelper_write_defaults_from(openlcb_node_t *openlcb_node, uint32_t address) {
+
+  if (!openlcb_node || address >= sizeof(config_mem_t)) {
+    return false;
+  }
+
+  config_mem_t *defaults = (config_mem_t *)malloc(sizeof(config_mem_t));
+  if (!defaults) {
+    return false;
+  }
+  memset(defaults, 0, sizeof(config_mem_t));
+  _load_defaults(openlcb_node, defaults);
+
+  configuration_memory_buffer_t temp_buffer;
+  const uint8_t *src = (const uint8_t *)defaults + address;
+  uint32_t bytes_remaining = sizeof(config_mem_t) - address;
+  bool ok = true;
+
+  _direct_access = true;
+
+  while (bytes_remaining > 0) {
+    uint16_t chunk_size = (bytes_remaining > LEN_DATAGRAM_MAX_PAYLOAD) ? LEN_DATAGRAM_MAX_PAYLOAD : bytes_remaining;
+    memcpy(temp_buffer, src, chunk_size);
+    if (ConfigMemHelper_config_mem_write(openlcb_node, address, chunk_size, &temp_buffer) != chunk_size) {
+      ok = false;
+      break;
+    }
+    address += chunk_size;
+    src += chunk_size;
+    bytes_remaining -= chunk_size;
+  }
+
+  _direct_access = false;
+  free(defaults);
+  return ok;
 }
 
 /**

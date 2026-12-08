@@ -142,6 +142,25 @@ void _check_for_nvm_initialization(void) {
     Serial.println(EEPROM_VERSION);
     NodeIdentity_write_eeprom_version(EEPROM_VERSION);
 
+#if defined(EEPROM_VERSION_APPENDED_FROM)
+  } else if (!blank && stored_version == EEPROM_VERSION_APPENDED_FROM) {
+
+    // This version only appended settings (BoardSettings.h): the settings already on the chip stay, and
+    // the new ones get their defaults. From LCC_RPiPico_Booster (node_backport_plan.md Phase 4).
+    Serial.print("EEPROM_VERSION ");
+    Serial.print(stored_version);
+    Serial.print(" -> ");
+    Serial.print(EEPROM_VERSION);
+    Serial.print(": keeping the configuration; defaults written from address ");
+    Serial.print(EEPROM_APPENDED_ADDR);
+    Serial.println(" on (what this version added)");
+    if (ConfigMemHelper_write_defaults_from(OpenLcbUserConfig_node_id, EEPROM_APPENDED_ADDR)) {
+      NodeIdentity_write_eeprom_version(EEPROM_VERSION);
+    } else {
+      Serial.println("*** writing them failed: the marker is left as it was, so the next boot tries again");
+    }
+#endif
+
   } else if (blank || stored_version != EEPROM_VERSION) {
 
     if (!blank) {
