@@ -64,6 +64,9 @@ extern "C"
 
   extern void RPiPicoCanDriver_process_receive(void);
 
+  // True while frames are being dropped because no other node acknowledges them.
+  extern bool RPiPicoCanDriver_tx_dropping(void);
+
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */
