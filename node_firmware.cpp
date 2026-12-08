@@ -21,6 +21,14 @@
 #include "src/openlcb/openlcb_defines.h"   // CONFIG_MEM_SPACE_FIRMWARE, PSI_FIRMWARE_UPGRADE
 #include "hardware/regs/addressmap.h"      // XIP_BASE
 
+// The hardware watchdog, where the node has it (node_watchdog.h): the pause before the reboot feeds it.
+#if __has_include("node_watchdog.h")
+#include "node_watchdog.h"
+#define _FEED_WATCHDOG()  NodeWatchdog_feed()
+#else
+#define _FEED_WATCHDOG()
+#endif
+
 // The upgrade stages the new image in LittleFS, which exists only when the board's flash is split as
 // Tools > Flash Size > "4MB (Sketch: 2MB, FS: 2MB)". The core hands that split to every compile as
 // FS_START / FS_END. The Arduino IDE keeps the setting per sketch and has lost it before (the
@@ -540,7 +548,10 @@ void NodeFirmware_unfreeze(openlcb_statemachine_info_t *statemachine_info, confi
   }
   if (_session_commit()) {
     Serial.println("Firmware upgrade: rebooting in 2 seconds...");
-    delay(2000);
+    for (int i = 0; i < 20; i++) {       // fed as it goes: 2 s is most of a 3 s watchdog
+      delay(100);
+      _FEED_WATCHDOG();
+    }
     rp2040.reboot();
   }
 }
