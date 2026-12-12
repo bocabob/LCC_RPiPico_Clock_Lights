@@ -50,6 +50,7 @@
 #include "src/drivers/canbus/can_buffer_store.h"
 
 extern void PixelCallback(uint16_t callin);
+extern bool PixelEventIsToggle(uint16_t callin);
 
 static int16_t _100ms_ticks = 0;
 
@@ -94,7 +95,13 @@ void Callbacks_on_consumed_event_identified(openlcb_node_t *openlcb_node, uint16
     // message says.
     ConfigMemHelper_config_data.consumer_status[index] = status;
 
-    PixelCallback(index);
+    // Act only on Valid. The library calls this for Unknown and Invalid too, each time a
+    // producer of the event answers an Identify or announces its events at boot. Never for
+    // a toggle: Valid reports a state, it is not a new toggle. The event itself arrives in
+    // Callbacks_on_consumed_event_pcer().
+    if ((status == EVENT_STATUS_SET) && !PixelEventIsToggle(index)) {
+      PixelCallback(index);
+    }
   }
 }
 

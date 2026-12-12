@@ -11,6 +11,7 @@
 #include <NeoPixelBusLg.h>
 
 void PixelCallback(uint16_t callin);
+bool PixelEventIsToggle(uint16_t callin);
 
 void TestPixels();
 void TestPixels2();
