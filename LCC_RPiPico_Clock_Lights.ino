@@ -377,7 +377,7 @@ void loop() {
         Serial.println("'f': Firmware: this image's identity and CRC, and the upgrade over LCC");
         Serial.println("'w': Watchdog: its state, and the longest turn of each loop since the last 'w'");
         Serial.println("'W0' / 'W1': stop loop() / loop1() on purpose, to test the watchdog (the board resets)");
-        Serial.println("'N<12 hex digits>': Provision node identity, e.g. N050101019437 — confirm with 'Y'");
+        Serial.println("'N<12 hex digits>': Provision node identity, e.g. N05.01.01.01.94.37 or N050101019437 — confirm with 'Y'");
       break;
       case 'e':
       case 'c':
@@ -430,17 +430,39 @@ void loop() {
       }
       break;
       case 'N': {
-        char hexbuf[13];
-        size_t n = Serial.readBytesUntil('\n', hexbuf, 12);
-        if (n > 0 && hexbuf[n - 1] == '\r') n--;
-        hexbuf[n] = '\0';
-        if (n != 12) {
-          Serial.println("Usage: N<12 hex digits>, e.g. N050101019437");
+        // The whole line, so nothing of it is left to run as other commands. The ID's 12 hex
+        // digits may be split by dots, colons, dashes or spaces, as JMRI shows it: 05.01.01.01.94.1A.
+        char line[48];
+        size_t n = Serial.readBytesUntil('\n', line, sizeof(line));
+        bool ok = n < sizeof(line);
+        if (!ok) {
+          while (Serial.available() && Serial.read() != '\n') {}   // the rest of a long line
+        }
+        uint64_t id = 0;
+        int digits = 0;
+        for (size_t i = 0; ok && i < n; i++) {
+          const char c = line[i];
+          if (c >= '0' && c <= '9') {
+            id = (id << 4) | (uint64_t)(c - '0');
+          } else if ((c | 0x20) >= 'a' && (c | 0x20) <= 'f') {
+            id = (id << 4) | (uint64_t)((c | 0x20) - 'a' + 10);
+          } else {
+            ok = (c == '.' || c == ':' || c == '-' || c == ' ' || c == '\r');
+            continue;
+          }
+          digits++;
+        }
+        if (!ok || digits != 12) {
+          Serial.println("Usage: N<12 hex digits>, e.g. N05.01.01.01.94.37 or N050101019437");
         } else {
-          uint64_t id = strtoull(hexbuf, NULL, 16);
           NodeIdentity_begin_provision(id);
-          Serial.print("Confirm with 'Y' to write node ID 0x");
-          Serial.println(hexbuf);
+          // snprintf, not Serial.printf: LibPrintf.h makes printf a macro, printf_, which Serial lacks.
+          char shown[18];
+          snprintf(shown, sizeof(shown), "%02X.%02X.%02X.%02X.%02X.%02X",
+                   (unsigned)(id >> 40) & 0xFF, (unsigned)(id >> 32) & 0xFF, (unsigned)(id >> 24) & 0xFF,
+                   (unsigned)(id >> 16) & 0xFF, (unsigned)(id >> 8) & 0xFF, (unsigned)id & 0xFF);
+          Serial.print("Confirm with 'Y' to write node ID ");
+          Serial.println(shown);
         }
       }
       break;
