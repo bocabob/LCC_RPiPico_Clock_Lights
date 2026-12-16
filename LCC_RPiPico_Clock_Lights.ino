@@ -1,5 +1,5 @@
 /** \copyright
- * Copyright (c) 2026, Jim Kueneman & Bob Gamble
+ * Copyright (c) 2026, Bob Gamble
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -24,12 +24,12 @@
  * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
  * POSSIBILITY OF SUCH DAMAGE.
  *
- * \file RPiPico.ino
+ * \file LCC_RPiPico_Clock_Lights.ino
  *
  * This sketh will create a OpenLcb Node.  
  * See the BoardSettings.h file for pin assigments. Library dependencies are per include statements.
  *
- * @author Jim Kueneman, Bob Gamble
+ * @author Bob Gamble
  * @date 7 Jan 2025 - 4 Mar 2026
  */
 

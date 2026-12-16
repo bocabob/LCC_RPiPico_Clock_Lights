@@ -14,7 +14,7 @@ for the cross-project conventions this README assumes, and
 [`LCC_RPiPico_Common/CLAUDE.md`](../LCC_RPiPico_Common/CLAUDE.md) as the entry point for
 Claude Code sessions working across the family.
 
-**Authors:** Jim Kueneman, Bob Gamble
+**Author:** Bob Gamble
 **Node ID range:** `05.01.01.01.94.xx` — assigned to Bob Gamble / Southern Piedmont
 
 ---
